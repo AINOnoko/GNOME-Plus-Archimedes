@@ -1,4 +1,4 @@
-project('file-roller-gtk4', 'c',
+project('archimedes', 'c',
   version : '1.0.0',
   license : 'GPL-2.0-or-later',
   meson_version : '>= 1.0',
@@ -13,8 +13,8 @@ gnome = import('gnome')
 i18n = import('i18n')
 pkg = import('pkgconfig')
 
-app_id = 'org.gnome.FileRoller4'
-gettext_package = 'file-roller-gtk4'
+app_id = 'org.gnome.Archimedes'
+gettext_package = 'archimedes'
 icon_name = app_id
 
 prefix = get_option('prefix')
@@ -40,7 +40,7 @@ libarchive_dep = dependency('libarchive', version : '>= 3.6')
 
 cdata = configuration_data()
 cdata.set('APP_ID', app_id)
-cdata.set('APP_NAME', 'File Roller')
+cdata.set('APP_NAME', 'Archimedes')
 cdata.set('VERSION', meson.project_version())
 cdata.set('GETTEXT_PACKAGE', gettext_package)
 cdata.set('LOCALEDIR', localedir)

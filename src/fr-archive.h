@@ -94,6 +94,7 @@ guint        fr_archive_get_file_count   (FrArchive *self);
 guint64      fr_archive_get_total_size   (FrArchive *self);
 guint64      fr_archive_get_archive_size (FrArchive *self);
 const gchar *fr_archive_get_password     (FrArchive *self);
+const gchar *fr_archive_get_comment      (FrArchive *self);
 void         fr_archive_set_password     (FrArchive *self,
                                           const gchar *password);
 const FrFormatInfo *fr_archive_get_writable_format (FrArchive *self);

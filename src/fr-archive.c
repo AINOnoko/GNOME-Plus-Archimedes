@@ -48,6 +48,8 @@ struct _FrArchive
   guint64    total_size;         /* sum of uncompressed sizes         */
   guint64    archive_size;       /* size of the archive file on disk  */
   gchar     *password;           /* NULL if never entered             */
+  gchar     *comment;            /* ZIP archive comment, lazy-loaded  */
+  gboolean   comment_loaded;
   gint       compression_level;
 };
 
@@ -463,6 +465,7 @@ fr_archive_finalize (GObject *object)
   g_free (self->format_name);
   g_free (self->format_id);
   g_free (self->password);
+  g_free (self->comment);
 
   G_OBJECT_CLASS (fr_archive_parent_class)->finalize (object);
 }
@@ -545,6 +548,7 @@ fr_archive_set_file (FrArchive *self, GFile *file)
     {
       g_free (self->format_id);
       self->format_id = NULL;
+      self->comment_loaded = FALSE;
       if (file != NULL)
         {
           gchar *name = g_file_get_basename (file);
@@ -606,6 +610,129 @@ fr_archive_get_archive_size (FrArchive *self)
 {
   g_return_val_if_fail (FR_IS_ARCHIVE (self), 0);
   return self->archive_size;
+}
+
+/* ------------------------------------------------------------------ */
+/* Archive comment                                                    */
+/*                                                                    */
+/* libarchive has no public API for the ZIP archive comment, so it   */
+/* is read directly from the end-of-central-directory record at the  */
+/* end of the file. Other formats have no archive-level comment.     */
+
+static gchar *
+sanitize_comment (const gchar *raw)
+{
+  GString *out = g_string_new (NULL);
+  const gchar *p = raw;
+
+  while (*p != '\0')
+    {
+      glong c = g_utf8_get_char_validated (p, -1);
+      if (c == -1)
+        break;
+      if (c == -2)
+        {
+          g_string_append_c (out, '?');
+          p++;
+          continue;
+        }
+      if ((c < 0x20 && c != '\n' && c != '\t') || c == 0x7f)
+        g_string_append_c (out, ' ');
+      else
+        g_string_append_unichar (out, (gunichar) c);
+      p = g_utf8_find_next_char (p, NULL);
+    }
+  return g_string_free (out, FALSE);
+}
+
+static gchar *
+read_zip_comment (GFile *file)
+{
+  GFileInputStream *stream;
+  GFileInfo *info;
+  goffset size;
+  gsize tail_size;
+  guint8 *buffer = NULL;
+  gsize read = 0;
+  gchar *comment = NULL;
+
+  info = g_file_query_info (file, G_FILE_ATTRIBUTE_STANDARD_SIZE,
+                            G_FILE_QUERY_INFO_NONE, NULL, NULL);
+  if (info == NULL)
+    return NULL;
+  size = (goffset) g_file_info_get_size (info);
+  g_object_unref (info);
+  if (size < 22)
+    return NULL;
+
+  tail_size = (gsize) MIN (size, 22 + 65535);
+  buffer = g_new (guint8, tail_size);
+
+  stream = g_file_read (file, NULL, NULL);
+  if (stream == NULL)
+    {
+      g_free (buffer);
+      return NULL;
+    }
+  if (!g_seekable_seek (G_SEEKABLE (stream), size - (goffset) tail_size,
+                        G_SEEK_SET, NULL, NULL))
+    {
+      g_object_unref (stream);
+      g_free (buffer);
+      return NULL;
+    }
+  while (read < tail_size)
+    {
+      gssize n = g_input_stream_read (G_INPUT_STREAM (stream),
+                                      buffer + read, tail_size - read,
+                                      NULL, NULL);
+      if (n <= 0)
+        break;
+      read += (gsize) n;
+    }
+  g_object_unref (stream);
+
+  if (read >= 22)
+    {
+      gsize i;
+      for (i = read - 22;; i--)
+        {
+          if (buffer[i] == 0x50 && buffer[i + 1] == 0x4b &&
+              buffer[i + 2] == 0x05 && buffer[i + 3] == 0x06)
+            {
+              guint16 clen = GUINT16_FROM_LE (buffer[i + 20] |
+                                              (buffer[i + 21] << 8));
+              if (i + 22 + clen == read && clen > 0)
+                {
+                  gchar *raw = g_strndup ((const gchar *) buffer + i + 22,
+                                          clen);
+                  comment = sanitize_comment (raw);
+                  g_free (raw);
+                }
+              break;
+            }
+          if (i == 0)
+            break;
+        }
+    }
+  g_free (buffer);
+  return comment;
+}
+
+const gchar *
+fr_archive_get_comment (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), NULL);
+
+  if (!self->comment_loaded)
+    {
+      self->comment_loaded = TRUE;
+      g_free (self->comment);
+      self->comment = NULL;
+      if (self->file != NULL)
+        self->comment = read_zip_comment (self->file);
+    }
+  return self->comment;
 }
 
 const gchar *
@@ -1380,7 +1507,7 @@ fr_archive_extract_to_temp_sync (FrArchive      *self,
   g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
   g_return_val_if_fail (FR_IS_ARCHIVE_FILE (file), FALSE);
 
-  dir = g_dir_make_tmp ("file-roller-XXXXXX", error);
+  dir = g_dir_make_tmp ("archimedes-XXXXXX", error);
   if (dir == NULL)
     return FALSE;
 

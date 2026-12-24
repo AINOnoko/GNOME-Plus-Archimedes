@@ -24,27 +24,25 @@ struct _FrWindow
   GtkButton        *back_button;
   GtkButton        *forward_button;
   GtkButton        *add_button;
-  GtkButton        *extract_button;
-  GtkLabel         *extract_label;
   GtkToggleButton  *search_button;
-  GtkMenuButton    *menu_button;
-  AdwWindowTitle   *title_widget;
+  AdwWindowTitle   *title_widget;   /* sidebar title: "Archimedes" */
 
   /* Search */
   GtkSearchBar    *search_bar;
   GtkSearchEntry  *search_entry;
   gchar           *search_query;      /* case-folded, NULL = no search */
 
-  /* Path bar */
-  GtkStack        *path_stack;
-  GtkBox          *path_box;
-  GtkBox          *path_buttons_box;
+  /* Location entry in the content header bar */
   GtkEntry        *location_entry;
   gchar           *current_path;      /* "" = archive root */
 
   /* Navigation history: queues of gchar* folder paths */
   GQueue           back_queue;
   GQueue           forward_queue;
+
+  /* Sidebar + content */
+  AdwNavigationSplitView *split_view;
+  GtkLabel        *comment_label;
 
   /* Main stack */
   GtkStack        *main_stack;

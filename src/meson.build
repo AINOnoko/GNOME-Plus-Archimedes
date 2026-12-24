@@ -15,14 +15,14 @@ sources = files(
 )
 
 resources = gnome.compile_resources(
-  'file-roller-gtk4-resources',
-  'file-roller-gtk4.gresource.xml',
+  'archimedes-resources',
+  'archimedes.gresource.xml',
   c_name : 'fr',
 )
 
 math_dep = cc.find_library('m', required : false)
 
-executable('file-roller-gtk4',
+executable('archimedes',
   sources,
   resources,
   include_directories : include_directories('.'),

@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: file-roller-gtk4 1.0.0\n"
+"Project-Id-Version: archimedes 1.0.0\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/file-roller/-/issues\n"
 "POT-Creation-Date: 2026-12-24 06:04+0000\n"
 "PO-Revision-Date: 2026-12-24 06:04+0000\n"
@@ -13,408 +13,413 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-msgid "Create a new archive"
-msgstr "Créer une nouvelle archive"
-
-msgid "ZIP archive (.zip)"
-msgstr "Archive ZIP (.zip)"
-
-msgid "7z archive (.7z)"
-msgstr "Archive 7z (.7z)"
-
-msgid "Tar archive (.tar)"
-msgstr "Archive Tar (.tar)"
-
-msgid "Tar with gzip (.tar.gz)"
-msgstr "Tar avec gzip (.tar.gz)"
-
-msgid "Tar with xz (.tar.xz)"
-msgstr "Tar avec xz (.tar.xz)"
-
-msgid "Tar with bzip2 (.tar.bz2)"
-msgstr "Tar avec bzip2 (.tar.bz2)"
-
-msgid "Tar with zstd (.tar.zst)"
-msgstr "Tar avec zstd (.tar.zst)"
-
-msgid "Tar with lz4 (.tar.lz4)"
-msgstr "Tar avec lz4 (.tar.lz4)"
-
-msgid "Operation cancelled"
-msgstr "Opération annulée"
-
-msgid "Could not open the archive"
-msgstr "Impossible d’ouvrir l’archive"
-
-msgid "The archive is damaged"
-msgstr "L’archive est endommagée"
-
-msgid "This archive format can only be read"
-msgstr "Ce format d’archive est en lecture seule"
-
-msgid "Could not create the archive"
-msgstr "Impossible de créer l’archive"
-
-#, c-format
-msgid "Could not create link “%s”"
-msgstr "Impossible de créer le lien « %s »"
-
-#, c-format
-msgid "Could not write “%s”: %s"
-msgstr "Impossible d’écrire « %s » : %s"
-
-msgid "Error while extracting the archive"
-msgstr "Erreur lors de l’extraction de l’archive"
-
-msgid "Could not write the archive"
-msgstr "Impossible d’écrire l’archive"
-
-msgid "This archive format cannot be modified"
-msgstr "Ce format d’archive ne peut pas être modifié"
-
-#, c-format
-msgid "Could not create a temporary file: %s"
-msgstr "Impossible de créer un fichier temporaire : %s"
-
-msgid "Error while reading the archive"
-msgstr "Erreur lors de la lecture de l’archive"
-
-#, c-format
-msgid "Could not replace the archive: %s"
-msgstr "Impossible de remplacer l’archive : %s"
-
-msgid "A password is needed to test this archive"
-msgstr "Un mot de passe est requis pour tester cette archive"
-
-msgid "Select Destination Folder"
-msgstr "Sélectionner le dossier de destination"
-
-msgid "_Select"
-msgstr "_Sélectionner"
-
-msgid "Choose a destination folder"
-msgstr "Choisir un dossier de destination"
-
-msgid "Ask for each file"
-msgstr "Demander pour chaque fichier"
-
-msgid "Overwrite"
-msgstr "Écraser"
-
-msgid "Rename"
-msgstr "Renommer"
-
-msgid "Skip"
-msgstr "Ignorer"
-
-msgid "Extract Archive"
-msgstr "Extraire l’archive"
-
-msgid "Destination Folder"
-msgstr "Dossier de destination"
-
-msgid "Extract to"
-msgstr "Extraire vers"
-
-msgid "_Select…"
-msgstr "_Sélectionner…"
-
-msgid "Files"
-msgstr "Fichiers"
-
-msgid "All Files"
-msgstr "Tous les fichiers"
-
-msgid "Selected Files Only"
-msgstr "Fichiers sélectionnés uniquement"
-
-msgid "Options"
-msgstr "Options"
-
-msgid "Keep Folder Structure"
-msgstr "Conserver la structure des dossiers"
-
-msgid "When a File Already Exists"
-msgstr "Quand un fichier existe déjà"
-
-msgid "Encryption"
-msgstr "Chiffrement"
-
-msgid "Password"
-msgstr "Mot de passe"
-
-msgid "_Cancel"
-msgstr "_Annuler"
-
-msgid "_Extract"
-msgstr "_Extraire"
-
-msgid "Please enter a password"
-msgstr "Veuillez saisir un mot de passe"
-
-msgid "The passwords do not match"
-msgstr "Les mots de passe ne correspondent pas"
-
-msgid "Archive Options"
-msgstr "Options de l’archive"
-
-msgid "Archive"
-msgstr "Archive"
-
-msgid "Format"
-msgstr "Format"
-
-msgid "Compression Level"
-msgstr "Niveau de compression"
-
-msgid "Password Protect"
-msgstr "Protéger par mot de passe"
-
-msgid "Confirm Password"
-msgstr "Confirmer le mot de passe"
-
-msgid "_Create"
-msgstr "_Créer"
-
-msgid "Password Required"
-msgstr "Mot de passe requis"
-
-#, c-format
-msgid "Enter the password for the archive “%s”:"
-msgstr "Saisissez le mot de passe pour l’archive « %s » :"
-
-msgid "Enter the archive password:"
-msgstr "Saisissez le mot de passe de l’archive :"
-
-msgid "_Unlock"
-msgstr "_Déverrouiller"
-
-msgid "A file with the same name already exists"
-msgstr "Un fichier portant le même nom existe déjà"
-
-msgid "_Skip"
-msgstr "_Ignorer"
-
-msgid "Skip _All"
-msgstr "Tout _ignorer"
-
-msgid "_Rename"
-msgstr "_Renommer"
-
-msgid "Rename _All"
-msgstr "Tout _renommer"
-
-msgid "_Overwrite"
-msgstr "_Écraser"
-
-msgid "Overwrite _All"
-msgstr "Tout _écraser"
-
-msgid "_Close"
-msgstr "_Fermer"
-
-msgid "Error"
-msgstr "Erreur"
-
-msgid "Information"
-msgstr "Informations"
-
-msgid "Properties"
-msgstr "Propriétés"
-
-msgid "Name"
-msgstr "Nom"
-
-msgid "Location"
-msgstr "Emplacement"
-
-msgid "Size on Disk"
-msgstr "Taille sur le disque"
-
-msgid "Encrypted"
-msgstr "Chiffré"
-
-msgid "Yes"
-msgstr "Oui"
-
-msgid "No"
-msgstr "Non"
-
-msgid "Writable"
-msgstr "Modifiable"
-
-msgid "Contents"
-msgstr "Contenu"
-
-msgid "Files and Folders"
-msgstr "Fichiers et dossiers"
-
-msgid "Uncompressed Size"
-msgstr "Taille non compressée"
-
-#, c-format
-msgid "%.0f%% of the original size"
-msgstr "%.0f%% de la taille d’origine"
-
-msgid "—"
-msgstr "—"
-
-msgid "Compressed Size"
-msgstr "Taille compressée"
-
-msgid "Size"
-msgstr "Taille"
-
-msgid "Modified"
-msgstr "Modifié le"
-
-msgid "Path"
-msgstr "Chemin"
-
-msgid "Ascending"
-msgstr "Croissant"
-
-msgid "Descending"
-msgstr "Décroissant"
-
-msgid "Preferences"
-msgstr "Préférences"
-
-msgid "Creating Archives"
-msgstr "Création d’archives"
-
-msgid "Default Format"
-msgstr "Format par défaut"
-
-msgid "Extracting Archives"
-msgstr "Extraction d’archives"
-
-msgid "Viewing"
-msgstr "Affichage"
-
-msgid "Sort By"
-msgstr "Trier par"
-
-msgid "Sort Order"
-msgstr "Ordre de tri"
-
-msgid "Add Opened Archives to Recent Files"
-msgstr "Ajouter les archives ouvertes aux fichiers récents"
-
-msgid "Ask Before Deleting Files"
-msgstr "Demander avant de supprimer des fichiers"
-
-msgid "Keyboard Shortcuts"
-msgstr "Raccourcis clavier"
-
+#: data/org.gnome.Archimedes.desktop.in:3 src/fr-window.c:778
+#: src/fr-window.c:1484 src/fr-window.c:1781 src/fr-window.c:2163
+#: src/fr-window.c:2290
+msgid "Archimedes"
+msgstr "Archimedes"
+
+#: data/org.gnome.Archimedes.desktop.in:4
+msgid "Archive Manager"
+msgstr "Gestionnaire d’archives"
+
+#: data/org.gnome.Archimedes.desktop.in:5
+msgid "Create and open archives"
+msgstr "Créer et ouvrir des archives"
+
+#: data/org.gnome.Archimedes.desktop.in:10
+msgid "archive;zip;tar;compress;extract;backup;"
+msgstr "archive;zip;tar;compression;extraction;sauvegarde;"
+
+#: data/org.gnome.Archimedes.desktop.in:20 src/fr-window.c:1611
+#: src/fr-window-ops.c:596 src/fr-dialogs.c:1148
 msgid "New Archive"
 msgstr "Nouvelle archive"
 
-msgid "Open Archive"
-msgstr "Ouvrir une archive"
+#: src/fr-application.c:268
+msgid "Create a new archive"
+msgstr "Créer une nouvelle archive"
 
-msgid "Save Archive As"
-msgstr "Enregistrer l’archive sous"
+#: src/fr-window.c:340
+msgid "Open Folder"
+msgstr "Ouvrir le dossier"
 
-msgid "Close Archive"
-msgstr "Fermer l’archive"
+#: src/fr-window.c:342 src/fr-window.c:1822
+msgid "Open"
+msgstr "Ouvrir"
 
-msgid "Quit"
-msgstr "Quitter"
+#: src/fr-window.c:343 src/fr-window.c:1620
+msgid "Extract…"
+msgstr "Extraire…"
 
-msgid "Extract"
-msgstr "Extraire"
+#: src/fr-window.c:348
+msgid "Copy"
+msgstr "Copier"
 
-msgid "Add Files"
-msgstr "Ajouter des fichiers"
+#: src/fr-window.c:350
+msgid "Cut"
+msgstr "Couper"
 
-msgid "Select All"
-msgstr "Tout sélectionner"
+#: src/fr-window.c:358
+msgid "Rename…"
+msgstr "Renommer…"
 
-msgid "Find"
-msgstr "Rechercher"
-
-msgid "Stop Operation"
-msgstr "Arrêter l’opération"
-
+#: src/fr-window.c:359 src/fr-window.c:1830 src/fr-dialogs.c:1159
 msgid "Delete"
 msgstr "Supprimer"
 
-msgid "archive"
-msgstr "archive"
+#: src/fr-window.c:792 src/fr-window.c:1848
+msgid "No archive opened"
+msgstr "Aucune archive ouverte"
 
-msgid "Archive formats"
-msgstr "Formats d’archive"
+#: src/fr-window.c:796
+msgid "No comment"
+msgstr "Aucun commentaire"
 
-msgid "Archives"
-msgstr "Archives"
+#: src/fr-window.c:835
+#, c-format
+msgid "%u file selected · %s"
+msgid_plural "%u files selected · %s"
+msgstr[0] "%u fichier sélectionné · %s"
+msgstr[1] "%u fichiers sélectionnés · %s"
 
+#: src/fr-window.c:843
+#, c-format
+msgid "%u file · %s"
+msgid_plural "%u files · %s"
+msgstr[0] "%u fichier · %s"
+msgstr[1] "%u fichiers · %s"
+
+#: src/fr-window.c:1053
+msgid "Folder not found"
+msgstr "Dossier introuvable"
+
+#: src/fr-window.c:1231
+msgid "Could not reload the archive"
+msgstr "Impossible de recharger l’archive"
+
+#: src/fr-window.c:1243 src/fr-window-ops.c:349 src/fr-window-ops.c:416
 msgid "Loading…"
 msgstr "Chargement…"
 
+#: src/fr-window.c:1286 src/fr-window.c:1834 src/fr-window.c:2166
+#: src/fr-dialogs.c:501 src/fr-dialogs.c:864 src/fr-dialogs.c:1031
+msgid "Archive"
+msgstr "Archive"
+
+#: src/fr-window.c:1487
+msgid "The GNOME-PLUS Project"
+msgstr "Le projet GNOME-PLUS"
+
+#: src/fr-window.c:1489
+msgid "Copyright © the Archimedes authors"
+msgstr "© Les auteurs d’Archimedes"
+
+#: src/fr-window.c:1491
+msgid ""
+"Create and modify archives.\n"
+"Archimedes is part of the GNOME-PLUS suite."
+msgstr ""
+"Créer et modifier des archives.\n"
+"Archimedes fait partie de la suite GNOME-PLUS."
+
+#: src/fr-window.c:1581 src/fr-dialogs.c:873 src/fr-dialogs.c:1017
+msgid "Name"
+msgstr "Nom"
+
+#: src/fr-window.c:1583 src/fr-dialogs.c:1017
+msgid "Size"
+msgstr "Taille"
+
+#: src/fr-window.c:1585 src/fr-dialogs.c:1017
+msgid "Modified"
+msgstr "Modifié le"
+
+#: src/fr-window.c:1587 src/fr-dialogs.c:1017
+msgid "Path"
+msgstr "Chemin"
+
+#: src/fr-window.c:1593 src/fr-dialogs.c:1023
+msgid "Ascending"
+msgstr "Croissant"
+
+#: src/fr-window.c:1595 src/fr-dialogs.c:1023
+msgid "Descending"
+msgstr "Décroissant"
+
+#: src/fr-window.c:1612
+msgid "Open…"
+msgstr "Ouvrir…"
+
+#: src/fr-window.c:1613
+msgid "Save Archive As…"
+msgstr "Enregistrer l’archive sous…"
+
+#: src/fr-window.c:1619 src/fr-window.c:1926
+msgid "Add Files…"
+msgstr "Ajouter des fichiers…"
+
+#: src/fr-window.c:1621
+msgid "Test Integrity"
+msgstr "Tester l’intégrité"
+
+#: src/fr-window.c:1622 src/fr-window.c:1913 src/fr-dialogs.c:851
+#: src/fr-dialogs.c:858 src/fr-dialogs.c:1160
+msgid "Properties"
+msgstr "Propriétés"
+
+#: src/fr-window.c:1630 src/fr-window.c:1934 src/fr-dialogs.c:1076
+msgid "Sort By"
+msgstr "Trier par"
+
+#: src/fr-window.c:1642 src/fr-dialogs.c:1028 src/fr-dialogs.c:1161
+msgid "Preferences"
+msgstr "Préférences"
+
+#: src/fr-window.c:1643 src/fr-dialogs.c:1141 src/fr-dialogs.c:1162
+msgid "Keyboard Shortcuts"
+msgstr "Raccourcis clavier"
+
+#: src/fr-window.c:1644
+msgid "About Archimedes"
+msgstr "À propos d’Archimedes"
+
+#: src/fr-window.c:1645 src/fr-dialogs.c:1152
+msgid "Quit"
+msgstr "Quitter"
+
+#: src/fr-window.c:1789
+msgid "Find (Ctrl+F)"
+msgstr "Rechercher (Ctrl+F)"
+
+#: src/fr-window.c:1800
+msgid "Main Menu"
+msgstr "Menu principal"
+
+#: src/fr-window.c:1812
+msgid "Actions"
+msgstr "Actions"
+
+#: src/fr-window.c:1826 src/fr-dialogs.c:1153
+msgid "Extract"
+msgstr "Extraire"
+
+#: src/fr-window.c:1842
+msgid "Commentary archive"
+msgstr "Commentaire de l’archive"
+
+#: src/fr-window.c:1868
+msgid "Back"
+msgstr "Retour"
+
+#: src/fr-window.c:1871
+msgid "Forward"
+msgstr "Avancer"
+
+#: src/fr-window.c:1888
+msgid "Folder path inside the archive…"
+msgstr "Chemin du dossier dans l’archive…"
+
+#: src/fr-window.c:1903
+msgid "Folder options"
+msgstr "Options du dossier"
+
+#: src/fr-window.c:1907
+msgid "Up one level"
+msgstr "Niveau supérieur"
+
+#: src/fr-window.c:1909 src/fr-dialogs.c:1155
+msgid "Select All"
+msgstr "Tout sélectionner"
+
+#: src/fr-window.c:1950
+msgid "Search files…"
+msgstr "Rechercher des fichiers…"
+
+#: src/fr-window.c:2003
+msgid "No Archive Opened"
+msgstr "Aucune archive ouverte"
+
+#: src/fr-window.c:2005
+msgid "Open an archive or create a new one to get started"
+msgstr "Ouvrez une archive ou créez-en une nouvelle pour commencer"
+
+#: src/fr-window.c:2012
+msgid "_Open…"
+msgstr "_Ouvrir…"
+
+#: src/fr-window.c:2017
+msgid "_New Archive"
+msgstr "_Nouvelle archive"
+
+#: src/fr-window.c:2026
+msgid "Recent Archives"
+msgstr "Archives récentes"
+
+#: src/fr-window.c:2063
+msgid "Loading archive…"
+msgstr "Chargement de l’archive…"
+
+#: src/fr-window.c:2075
+msgid "Empty Folder"
+msgstr "Dossier vide"
+
+#: src/fr-window.c:2076
+msgid "There are no files here"
+msgstr "Aucun fichier ici"
+
+#: src/fr-window.c:2085
+msgid "Archive is empty"
+msgstr "L’archive est vide"
+
+#: src/fr-window.c:2095
+msgid "No Results Found"
+msgstr "Aucun résultat trouvé"
+
+#: src/fr-window.c:2096
+msgid "No files match your search"
+msgstr "Aucun fichier ne correspond à votre recherche"
+
+#: src/fr-window.c:2098
+msgid "Clear Search"
+msgstr "Effacer la recherche"
+
+#: src/fr-window.c:2146 src/fr-dialogs.c:1158
+msgid "Stop Operation"
+msgstr "Arrêter l’opération"
+
+#: src/fr-window-ops.c:34
+msgid "archive"
+msgstr "archive"
+
+#: src/fr-window-ops.c:208
+msgid "Archive formats"
+msgstr "Formats d’archive"
+
+#: src/fr-window-ops.c:231
+msgid "Archives"
+msgstr "Archives"
+
+#: src/fr-window-ops.c:244 src/fr-dialogs.c:289
+msgid "All Files"
+msgstr "Tous les fichiers"
+
+#: src/fr-window-ops.c:391 src/fr-archive.c:325
+msgid "Could not open the archive"
+msgstr "Impossible d’ouvrir l’archive"
+
+#: src/fr-window-ops.c:455 src/fr-dialogs.c:1149
+msgid "Open Archive"
+msgstr "Ouvrir une archive"
+
+#: src/fr-window-ops.c:456
 msgid "_Open"
 msgstr "_Ouvrir"
 
+#: src/fr-window-ops.c:502 src/fr-archive.c:1091 src/fr-archive.c:1098
+msgid "Could not create the archive"
+msgstr "Impossible de créer l’archive"
+
+#: src/fr-window-ops.c:511
 msgid "New archive created"
 msgstr "Nouvelle archive créée"
 
+#: src/fr-window-ops.c:543
 msgid "Creating…"
 msgstr "Création…"
 
+#: src/fr-window-ops.c:574 src/fr-window-ops.c:597 src/fr-dialogs.c:581
+msgid "_Create"
+msgstr "_Créer"
+
+#: src/fr-window-ops.c:663 src/fr-window-ops.c:706 src/fr-window-ops.c:722
+#: src/fr-window-ops.c:762 src/fr-window-ops.c:786
 msgid "Could not save the archive"
 msgstr "Impossible d’enregistrer l’archive"
 
+#: src/fr-window-ops.c:680
 msgid "Archive saved"
 msgstr "Archive enregistrée"
 
+#: src/fr-window-ops.c:680 src/fr-window-ops.c:1054
 msgid "Show in Files"
 msgstr "Afficher dans Fichiers"
 
+#: src/fr-window-ops.c:808
 msgid "Saving archive…"
 msgstr "Enregistrement de l’archive…"
 
+#: src/fr-window-ops.c:882 src/fr-window-ops.c:904
 msgid "_Save"
 msgstr "_Enregistrer"
 
+#: src/fr-window-ops.c:903 src/fr-dialogs.c:1150
+msgid "Save Archive As"
+msgstr "Enregistrer l’archive sous"
+
+#: src/fr-window-ops.c:1054
 msgid "Files extracted"
 msgstr "Fichiers extraits"
 
+#: src/fr-window-ops.c:1079 src/fr-window-ops.c:1164
 msgid "Extraction failed"
 msgstr "Échec de l’extraction"
 
+#: src/fr-window-ops.c:1130
 msgid "No files were extracted"
 msgstr "Aucun fichier n’a été extrait"
 
+#: src/fr-window-ops.c:1136
 msgid "Extracting…"
 msgstr "Extraction…"
 
+#: src/fr-window-ops.c:1165
 msgid "Extracting to remote locations is not supported"
 msgstr "L’extraction vers des emplacements distants n’est pas prise en charge"
 
+#: src/fr-window-ops.c:1252
 msgid "Files added"
 msgstr "Fichiers ajoutés"
 
+#: src/fr-window-ops.c:1258 src/fr-window-ops.c:1350
 msgid "Could not add files"
 msgstr "Impossible d’ajouter les fichiers"
 
+#: src/fr-window-ops.c:1269
 msgid "Adding files…"
 msgstr "Ajout des fichiers…"
 
+#: src/fr-window-ops.c:1351 src/fr-window-ops.c:1548 src/fr-window-ops.c:1906
+#: src/fr-window-ops.c:2181 src/fr-archive.c:1081
+msgid "This archive format can only be read"
+msgstr "Ce format d’archive est en lecture seule"
+
+#: src/fr-window-ops.c:1356 src/fr-dialogs.c:1154
+msgid "Add Files"
+msgstr "Ajouter des fichiers"
+
+#: src/fr-window-ops.c:1357
 msgid "_Add"
 msgstr "_Ajouter"
 
+#: src/fr-window-ops.c:1397 src/fr-window-ops.c:1428 src/fr-window-ops.c:1469
+#: src/fr-window-ops.c:1547
 msgid "Could not delete files"
 msgstr "Impossible de supprimer les fichiers"
 
+#: src/fr-window-ops.c:1410
 msgid "Files deleted"
 msgstr "Fichiers supprimés"
 
+#: src/fr-window-ops.c:1410
 msgid "Undo"
 msgstr "Annuler"
 
+#: src/fr-window-ops.c:1482
 msgid "Deleting…"
 msgstr "Suppression…"
 
+#: src/fr-window-ops.c:1576
 #, c-format
 msgid "Are you sure you want to delete %u file from the archive?"
 msgid_plural ""
@@ -422,198 +427,419 @@ msgid_plural ""
 msgstr[0] "Voulez-vous vraiment supprimer ce %u fichier de l’archive ?"
 msgstr[1] "Voulez-vous vraiment supprimer ces %u fichiers de l’archive ?"
 
+#: src/fr-window-ops.c:1581
 msgid "Delete Files?"
 msgstr "Supprimer les fichiers ?"
 
+#: src/fr-window-ops.c:1583 src/fr-window-ops.c:1943 src/fr-dialogs.c:344
+#: src/fr-dialogs.c:579 src/fr-dialogs.c:683
+msgid "_Cancel"
+msgstr "_Annuler"
+
+#: src/fr-window-ops.c:1584
 msgid "_Delete"
 msgstr "_Supprimer"
 
+#: src/fr-window-ops.c:1617
 msgid "Could not restore the files"
 msgstr "Impossible de restaurer les fichiers"
 
+#: src/fr-window-ops.c:1627
 msgid "Files restored"
 msgstr "Fichiers restaurés"
 
+#: src/fr-window-ops.c:1649
 msgid "Restoring…"
 msgstr "Restauration…"
 
+#: src/fr-window-ops.c:1689
 msgid "Renamed"
 msgstr "Renommé"
 
+#: src/fr-window-ops.c:1695 src/fr-window-ops.c:1905
 msgid "Could not rename the file"
 msgstr "Impossible de renommer le fichier"
 
+#: src/fr-window-ops.c:1706
 msgid "Renaming…"
 msgstr "Renommage…"
 
+#: src/fr-window-ops.c:1775
 msgid "The name cannot be empty"
 msgstr "Le nom ne peut pas être vide"
 
+#: src/fr-window-ops.c:1782
 msgid "The name cannot contain slashes"
 msgstr "Le nom ne peut pas contenir de barres obliques"
 
+#: src/fr-window-ops.c:1815
 msgid "A file with that name already exists in this folder"
 msgstr "Un fichier portant ce nom existe déjà dans ce dossier"
 
+#: src/fr-window-ops.c:1923 src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Rename"
+msgstr "Renommer"
+
+#: src/fr-window-ops.c:1930
 msgid "New Name"
 msgstr "Nouveau nom"
 
+#: src/fr-window-ops.c:1948 src/fr-dialogs.c:750
+msgid "_Rename"
+msgstr "_Renommer"
+
+#: src/fr-window-ops.c:2030 src/fr-window-ops.c:2101
 msgid "Could not copy files"
 msgstr "Impossible de copier les fichiers"
 
+#: src/fr-window-ops.c:2060
 msgid "Files copied"
 msgstr "Fichiers copiés"
 
+#: src/fr-window-ops.c:2122
 msgid "Copying…"
 msgstr "Copie…"
 
+#: src/fr-window-ops.c:2180
 msgid "Could not cut files"
 msgstr "Impossible de couper les fichiers"
 
+#: src/fr-window-ops.c:2218 src/fr-window-ops.c:2268
 msgid "Could not open the file"
 msgstr "Impossible d’ouvrir le fichier"
 
+#: src/fr-window-ops.c:2346
 msgid "The archive is intact"
 msgstr "L’archive est intacte"
 
+#: src/fr-window-ops.c:2349
 msgid "Archive test failed"
 msgstr "Échec du test de l’archive"
 
+#: src/fr-window-ops.c:2362
 msgid "Testing archive…"
 msgstr "Test de l’archive…"
 
+#: src/fr-window-ops.c:2475
 msgid "Password required"
 msgstr "Mot de passe requis"
 
-msgid "Open Folder"
-msgstr "Ouvrir le dossier"
+#: src/fr-archive.c:100 src/fr-dialogs.c:1001
+msgid "ZIP archive (.zip)"
+msgstr "Archive ZIP (.zip)"
 
-msgid "Open"
-msgstr "Ouvrir"
+#: src/fr-archive.c:101 src/fr-dialogs.c:1001
+msgid "7z archive (.7z)"
+msgstr "Archive 7z (.7z)"
 
-msgid "Extract…"
-msgstr "Extraire…"
+#: src/fr-archive.c:102 src/fr-dialogs.c:1002
+msgid "Tar archive (.tar)"
+msgstr "Archive Tar (.tar)"
 
-msgid "Copy"
-msgstr "Copier"
+#: src/fr-archive.c:103 src/fr-dialogs.c:1002
+msgid "Tar with gzip (.tar.gz)"
+msgstr "Tar avec gzip (.tar.gz)"
 
-msgid "Cut"
-msgstr "Couper"
+#: src/fr-archive.c:104 src/fr-dialogs.c:1003
+msgid "Tar with xz (.tar.xz)"
+msgstr "Tar avec xz (.tar.xz)"
 
-msgid "Rename…"
-msgstr "Renommer…"
+#: src/fr-archive.c:105 src/fr-dialogs.c:1003
+msgid "Tar with bzip2 (.tar.bz2)"
+msgstr "Tar avec bzip2 (.tar.bz2)"
 
-msgid "File Roller"
-msgstr "File Roller"
+#: src/fr-archive.c:106 src/fr-dialogs.c:1004
+msgid "Tar with zstd (.tar.zst)"
+msgstr "Tar avec zstd (.tar.zst)"
 
-msgid "Archive Manager"
-msgstr "Gestionnaire d’archives"
+#: src/fr-archive.c:107 src/fr-dialogs.c:1004
+msgid "Tar with lz4 (.tar.lz4)"
+msgstr "Tar avec lz4 (.tar.lz4)"
 
-msgid "Search results"
-msgstr "Résultats de la recherche"
+#: src/fr-archive.c:288
+msgid "Operation cancelled"
+msgstr "Opération annulée"
 
+#: src/fr-archive.c:879 src/fr-archive.c:2283 src/fr-archive.c:2301
+msgid "The archive is damaged"
+msgstr "L’archive est endommagée"
+
+#: src/fr-archive.c:1312
 #, c-format
-msgid "%u file selected · %s"
-msgid_plural "%u files selected · %s"
-msgstr[0] "%u fichier sélectionné · %s"
-msgstr[1] "%u fichiers sélectionnés · %s"
+msgid "Could not create link “%s”"
+msgstr "Impossible de créer le lien « %s »"
 
+#: src/fr-archive.c:1332 src/fr-archive.c:1371
 #, c-format
-msgid "%u file · %s"
-msgid_plural "%u files · %s"
-msgstr[0] "%u fichier · %s"
-msgstr[1] "%u fichiers · %s"
+msgid "Could not write “%s”: %s"
+msgstr "Impossible d’écrire « %s » : %s"
 
-msgid "No archive opened"
-msgstr "Aucune archive ouverte"
+#: src/fr-archive.c:1351 src/fr-archive.c:1407
+msgid "Error while extracting the archive"
+msgstr "Erreur lors de l’extraction de l’archive"
 
-msgid "Folder not found"
-msgstr "Dossier introuvable"
+#: src/fr-archive.c:1670 src/fr-archive.c:1692 src/fr-archive.c:1754
+#: src/fr-archive.c:1773 src/fr-archive.c:1879 src/fr-archive.c:1919
+#: src/fr-archive.c:1940 src/fr-archive.c:1986
+msgid "Could not write the archive"
+msgstr "Impossible d’écrire l’archive"
 
-msgid "Could not reload the archive"
-msgstr "Impossible de recharger l’archive"
+#: src/fr-archive.c:1849
+msgid "This archive format cannot be modified"
+msgstr "Ce format d’archive ne peut pas être modifié"
 
-msgid "The GNOME Project"
-msgstr "Le projet GNOME"
+#: src/fr-archive.c:1858
+#, c-format
+msgid "Could not create a temporary file: %s"
+msgstr "Impossible de créer un fichier temporaire : %s"
 
-msgid "Copyright © the File Roller authors"
-msgstr "© Les auteurs de File Roller"
+#: src/fr-archive.c:1933 src/fr-archive.c:1958
+msgid "Error while reading the archive"
+msgstr "Erreur lors de la lecture de l’archive"
 
-msgid ""
-"Create and modify archives.\n"
-"GTK 4 / libadwaita port of File Roller."
-msgstr ""
-"Créer et modifier des archives.\n"
-"Portage de File Roller vers GTK 4 / libadwaita."
+#: src/fr-archive.c:1998
+#, c-format
+msgid "Could not replace the archive: %s"
+msgstr "Impossible de remplacer l’archive : %s"
 
-msgid "Open…"
-msgstr "Ouvrir…"
+#: src/fr-archive.c:2254
+msgid "A password is needed to test this archive"
+msgstr "Un mot de passe est requis pour tester cette archive"
 
-msgid "Save Archive As…"
-msgstr "Enregistrer l’archive sous…"
+#: src/fr-dialogs.c:166
+msgid "Select Destination Folder"
+msgstr "Sélectionner le dossier de destination"
 
-msgid "Add Files…"
-msgstr "Ajouter des fichiers…"
+#: src/fr-dialogs.c:167
+msgid "_Select"
+msgstr "_Sélectionner"
 
-msgid "Test Integrity"
-msgstr "Tester l’intégrité"
+#: src/fr-dialogs.c:185 src/fr-dialogs.c:266
+msgid "Choose a destination folder"
+msgstr "Choisir un dossier de destination"
 
-msgid "About File Roller"
-msgstr "À propos de File Roller"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Ask for each file"
+msgstr "Demander pour chaque fichier"
 
-msgid "Back"
-msgstr "Retour"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Overwrite"
+msgstr "Écraser"
 
-msgid "Forward"
-msgstr "Avancer"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Skip"
+msgstr "Ignorer"
 
-msgid "Main Menu"
-msgstr "Menu principal"
+#: src/fr-dialogs.c:251
+msgid "Extract Archive"
+msgstr "Extraire l’archive"
 
-msgid "Find (Ctrl+F)"
-msgstr "Rechercher (Ctrl+F)"
+#: src/fr-dialogs.c:255
+msgid "Destination Folder"
+msgstr "Dossier de destination"
 
-msgid "Extract (Ctrl+E)"
-msgstr "Extraire (Ctrl+E)"
+#: src/fr-dialogs.c:259
+msgid "Extract to"
+msgstr "Extraire vers"
 
-msgid "Search files…"
-msgstr "Rechercher des fichiers…"
+#: src/fr-dialogs.c:270
+msgid "_Select…"
+msgstr "_Sélectionner…"
 
-msgid "Up one level"
-msgstr "Niveau supérieur"
+#: src/fr-dialogs.c:278
+msgid "Files"
+msgstr "Fichiers"
 
-msgid "Folder path inside the archive…"
-msgstr "Chemin du dossier dans l’archive…"
+#: src/fr-dialogs.c:291
+msgid "Selected Files Only"
+msgstr "Fichiers sélectionnés uniquement"
 
-msgid "No Archive Opened"
-msgstr "Aucune archive ouverte"
+#: src/fr-dialogs.c:305
+msgid "Options"
+msgstr "Options"
 
-msgid "Open an archive or create a new one to get started"
-msgstr "Ouvrez une archive ou créez-en une nouvelle pour commencer"
+#: src/fr-dialogs.c:310 src/fr-dialogs.c:1061
+msgid "Keep Folder Structure"
+msgstr "Conserver la structure des dossiers"
 
-msgid "_Open…"
-msgstr "_Ouvrir…"
+#: src/fr-dialogs.c:323 src/fr-dialogs.c:1067
+msgid "When a File Already Exists"
+msgstr "Quand un fichier existe déjà"
 
-msgid "_New Archive"
-msgstr "_Nouvelle archive"
+#: src/fr-dialogs.c:333 src/fr-dialogs.c:546
+msgid "Encryption"
+msgstr "Chiffrement"
 
-msgid "Recent Archives"
-msgstr "Archives récentes"
+#: src/fr-dialogs.c:338 src/fr-dialogs.c:557 src/fr-dialogs.c:680
+msgid "Password"
+msgstr "Mot de passe"
 
-msgid "Loading archive…"
-msgstr "Chargement de l’archive…"
+#: src/fr-dialogs.c:344
+msgid "_Extract"
+msgstr "_Extraire"
 
-msgid "Empty Folder"
-msgstr "Dossier vide"
+#: src/fr-dialogs.c:440
+msgid "Please enter a password"
+msgstr "Veuillez saisir un mot de passe"
 
-msgid "There are no files here"
-msgstr "Aucun fichier ici"
+#: src/fr-dialogs.c:446
+msgid "The passwords do not match"
+msgstr "Les mots de passe ne correspondent pas"
 
-msgid "No Results Found"
-msgstr "Aucun résultat trouvé"
+#: src/fr-dialogs.c:497
+msgid "Archive Options"
+msgstr "Options de l’archive"
 
-msgid "No files match your search"
-msgstr "Aucun fichier ne correspond à votre recherche"
+#: src/fr-dialogs.c:531 src/fr-dialogs.c:880
+msgid "Format"
+msgstr "Format"
 
-msgid "Clear Search"
-msgstr "Effacer la recherche"
+#: src/fr-dialogs.c:539 src/fr-dialogs.c:1046
+msgid "Compression Level"
+msgstr "Niveau de compression"
+
+#: src/fr-dialogs.c:551
+msgid "Password Protect"
+msgstr "Protéger par mot de passe"
+
+#: src/fr-dialogs.c:564
+msgid "Confirm Password"
+msgstr "Confirmer le mot de passe"
+
+#: src/fr-dialogs.c:661
+msgid "Password Required"
+msgstr "Mot de passe requis"
+
+#: src/fr-dialogs.c:665
+#, c-format
+msgid "Enter the password for the archive “%s”:"
+msgstr "Saisissez le mot de passe pour l’archive « %s » :"
+
+#: src/fr-dialogs.c:668
+msgid "Enter the archive password:"
+msgstr "Saisissez le mot de passe de l’archive :"
+
+#: src/fr-dialogs.c:683
+msgid "_Unlock"
+msgstr "_Déverrouiller"
+
+#: src/fr-dialogs.c:746
+msgid "A file with the same name already exists"
+msgstr "Un fichier portant le même nom existe déjà"
+
+#: src/fr-dialogs.c:748
+msgid "_Skip"
+msgstr "_Ignorer"
+
+#: src/fr-dialogs.c:749
+msgid "Skip _All"
+msgstr "Tout _ignorer"
+
+#: src/fr-dialogs.c:751
+msgid "Rename _All"
+msgstr "Tout _renommer"
+
+#: src/fr-dialogs.c:752
+msgid "_Overwrite"
+msgstr "_Écraser"
+
+#: src/fr-dialogs.c:754
+msgid "Overwrite _All"
+msgstr "Tout _écraser"
+
+#: src/fr-dialogs.c:789
+msgid "_Close"
+msgstr "_Fermer"
+
+#: src/fr-dialogs.c:801
+msgid "Error"
+msgstr "Erreur"
+
+#: src/fr-dialogs.c:809
+msgid "Information"
+msgstr "Informations"
+
+#: src/fr-dialogs.c:874 src/fr-dialogs.c:1157
+msgid "Location"
+msgstr "Emplacement"
+
+#: src/fr-dialogs.c:884
+msgid "Size on Disk"
+msgstr "Taille sur le disque"
+
+#: src/fr-dialogs.c:887
+msgid "Encrypted"
+msgstr "Chiffré"
+
+#: src/fr-dialogs.c:888 src/fr-dialogs.c:890
+msgid "Yes"
+msgstr "Oui"
+
+#: src/fr-dialogs.c:888 src/fr-dialogs.c:890
+msgid "No"
+msgstr "Non"
+
+#: src/fr-dialogs.c:889
+msgid "Writable"
+msgstr "Modifiable"
+
+#: src/fr-dialogs.c:894
+msgid "Contents"
+msgstr "Contenu"
+
+#: src/fr-dialogs.c:898
+msgid "Files and Folders"
+msgstr "Fichiers et dossiers"
+
+#: src/fr-dialogs.c:902
+msgid "Uncompressed Size"
+msgstr "Taille non compressée"
+
+#: src/fr-dialogs.c:909
+#, c-format
+msgid "%.0f%% of the original size"
+msgstr "%.0f%% de la taille d’origine"
+
+#: src/fr-dialogs.c:912
+msgid "—"
+msgstr "—"
+
+#: src/fr-dialogs.c:913
+msgid "Compressed Size"
+msgstr "Taille compressée"
+
+#: src/fr-dialogs.c:1037
+msgid "Creating Archives"
+msgstr "Création d’archives"
+
+#: src/fr-dialogs.c:1040
+msgid "Default Format"
+msgstr "Format par défaut"
+
+#: src/fr-dialogs.c:1056
+msgid "Extracting Archives"
+msgstr "Extraction d’archives"
+
+#: src/fr-dialogs.c:1073
+msgid "Viewing"
+msgstr "Affichage"
+
+#: src/fr-dialogs.c:1080
+msgid "Sort Order"
+msgstr "Ordre de tri"
+
+#: src/fr-dialogs.c:1086
+msgid "Add Opened Archives to Recent Files"
+msgstr "Ajouter les archives ouvertes aux fichiers récents"
+
+#: src/fr-dialogs.c:1093
+msgid "Ask Before Deleting Files"
+msgstr "Demander avant de supprimer des fichiers"
+
+#: src/fr-dialogs.c:1151
+msgid "Close Archive"
+msgstr "Fermer l’archive"
+
+#: src/fr-dialogs.c:1156
+msgid "Find"
+msgstr "Rechercher"

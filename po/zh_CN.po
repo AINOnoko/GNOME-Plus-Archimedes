@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: file-roller-gtk4 1.0.0\n"
+"Project-Id-Version: archimedes 1.0.0\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/file-roller/-/issues\n"
 "POT-Creation-Date: 2026-12-24 06:04+0000\n"
 "PO-Revision-Date: 2026-12-24 06:04+0000\n"
@@ -13,604 +13,830 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-msgid "Create a new archive"
-msgstr "新建归档"
-
-msgid "ZIP archive (.zip)"
-msgstr "ZIP 归档 (.zip)"
-
-msgid "7z archive (.7z)"
-msgstr "7z 归档 (.7z)"
-
-msgid "Tar archive (.tar)"
-msgstr "Tar 归档 (.tar)"
-
-msgid "Tar with gzip (.tar.gz)"
-msgstr "Tar（gzip） (.tar.gz)"
-
-msgid "Tar with xz (.tar.xz)"
-msgstr "Tar（xz） (.tar.xz)"
-
-msgid "Tar with bzip2 (.tar.bz2)"
-msgstr "Tar（bzip2） (.tar.bz2)"
-
-msgid "Tar with zstd (.tar.zst)"
-msgstr "Tar（zstd） (.tar.zst)"
-
-msgid "Tar with lz4 (.tar.lz4)"
-msgstr "Tar（lz4） (.tar.lz4)"
-
-msgid "Operation cancelled"
-msgstr "操作已取消"
-
-msgid "Could not open the archive"
-msgstr "无法打开归档"
-
-msgid "The archive is damaged"
-msgstr "归档已损坏"
-
-msgid "This archive format can only be read"
-msgstr "此归档格式为只读"
-
-msgid "Could not create the archive"
-msgstr "无法创建归档"
-
-#, c-format
-msgid "Could not create link “%s”"
-msgstr "无法创建链接“%s”"
-
-#, c-format
-msgid "Could not write “%s”: %s"
-msgstr "无法写入“%s”：%s"
-
-msgid "Error while extracting the archive"
-msgstr "提取归档时出错"
-
-msgid "Could not write the archive"
-msgstr "无法写入归档"
-
-msgid "This archive format cannot be modified"
-msgstr "此归档格式无法修改"
-
-#, c-format
-msgid "Could not create a temporary file: %s"
-msgstr "无法创建临时文件：%s"
-
-msgid "Error while reading the archive"
-msgstr "读取归档时出错"
-
-#, c-format
-msgid "Could not replace the archive: %s"
-msgstr "无法替换归档：%s"
-
-msgid "A password is needed to test this archive"
-msgstr "测试此归档需要密码"
-
-msgid "Select Destination Folder"
-msgstr "选择目标文件夹"
-
-msgid "_Select"
-msgstr "_选择"
-
-msgid "Choose a destination folder"
-msgstr "选择目标文件夹"
-
-msgid "Ask for each file"
-msgstr "逐个询问"
-
-msgid "Overwrite"
-msgstr "覆盖"
-
-msgid "Rename"
-msgstr "重命名"
-
-msgid "Skip"
-msgstr "跳过"
-
-msgid "Extract Archive"
-msgstr "提取归档"
-
-msgid "Destination Folder"
-msgstr "目标文件夹"
-
-msgid "Extract to"
-msgstr "提取到"
-
-msgid "_Select…"
-msgstr "_选择…"
-
-msgid "Files"
-msgstr "文件"
-
-msgid "All Files"
-msgstr "所有文件"
-
-msgid "Selected Files Only"
-msgstr "仅所选文件"
-
-msgid "Options"
-msgstr "选项"
-
-msgid "Keep Folder Structure"
-msgstr "保持文件夹结构"
-
-msgid "When a File Already Exists"
-msgstr "当文件已存在时"
-
-msgid "Encryption"
-msgstr "加密"
-
-msgid "Password"
-msgstr "密码"
-
-msgid "_Cancel"
-msgstr "_取消"
-
-msgid "_Extract"
-msgstr "_提取"
-
-msgid "Please enter a password"
-msgstr "请输入密码"
-
-msgid "The passwords do not match"
-msgstr "两次输入的密码不一致"
-
-msgid "Archive Options"
-msgstr "归档选项"
-
-msgid "Archive"
-msgstr "归档"
-
-msgid "Format"
-msgstr "格式"
-
-msgid "Compression Level"
-msgstr "压缩级别"
-
-msgid "Password Protect"
-msgstr "密码保护"
-
-msgid "Confirm Password"
-msgstr "确认密码"
-
-msgid "_Create"
-msgstr "_创建"
-
-msgid "Password Required"
-msgstr "需要密码"
-
-#, c-format
-msgid "Enter the password for the archive “%s”:"
-msgstr "请输入归档“%s”的密码："
-
-msgid "Enter the archive password:"
-msgstr "请输入归档密码："
-
-msgid "_Unlock"
-msgstr "_解锁"
-
-msgid "A file with the same name already exists"
-msgstr "已存在同名文件"
-
-msgid "_Skip"
-msgstr "_跳过"
-
-msgid "Skip _All"
-msgstr "跳过_全部"
-
-msgid "_Rename"
-msgstr "_重命名"
-
-msgid "Rename _All"
-msgstr "重命名_全部"
-
-msgid "_Overwrite"
-msgstr "_覆盖"
-
-msgid "Overwrite _All"
-msgstr "覆盖_全部"
-
-msgid "_Close"
-msgstr "_关闭"
-
-msgid "Error"
-msgstr "错误"
-
-msgid "Information"
-msgstr "信息"
-
-msgid "Properties"
-msgstr "属性"
-
-msgid "Name"
-msgstr "名称"
-
-msgid "Location"
-msgstr "位置"
-
-msgid "Size on Disk"
-msgstr "磁盘大小"
-
-msgid "Encrypted"
-msgstr "已加密"
-
-msgid "Yes"
-msgstr "是"
-
-msgid "No"
-msgstr "否"
-
-msgid "Writable"
-msgstr "可写入"
-
-msgid "Contents"
-msgstr "内容"
-
-msgid "Files and Folders"
-msgstr "文件和文件夹"
-
-msgid "Uncompressed Size"
-msgstr "未压缩大小"
-
-#, c-format
-msgid "%.0f%% of the original size"
-msgstr "为原始大小的 %.0f%%"
-
-msgid "—"
-msgstr "—"
-
-msgid "Compressed Size"
-msgstr "已压缩大小"
-
-msgid "Size"
-msgstr "大小"
-
-msgid "Modified"
-msgstr "修改时间"
-
-msgid "Path"
-msgstr "路径"
-
-msgid "Ascending"
-msgstr "升序"
-
-msgid "Descending"
-msgstr "降序"
-
-msgid "Preferences"
-msgstr "首选项"
-
-msgid "Creating Archives"
-msgstr "创建归档"
-
-msgid "Default Format"
-msgstr "默认格式"
-
-msgid "Extracting Archives"
-msgstr "提取归档"
-
-msgid "Viewing"
-msgstr "查看"
-
-msgid "Sort By"
-msgstr "排序方式"
-
-msgid "Sort Order"
-msgstr "排序顺序"
-
-msgid "Add Opened Archives to Recent Files"
-msgstr "将打开的归档添加到最近文件"
-
-msgid "Ask Before Deleting Files"
-msgstr "删除文件前先询问"
-
-msgid "Keyboard Shortcuts"
-msgstr "键盘快捷键"
-
+#: data/org.gnome.Archimedes.desktop.in:3 src/fr-window.c:778
+#: src/fr-window.c:1484 src/fr-window.c:1781 src/fr-window.c:2163
+#: src/fr-window.c:2290
+msgid "Archimedes"
+msgstr "Archimedes"
+
+#: data/org.gnome.Archimedes.desktop.in:4
+msgid "Archive Manager"
+msgstr "归档管理器"
+
+#: data/org.gnome.Archimedes.desktop.in:5
+msgid "Create and open archives"
+msgstr "创建和打开归档"
+
+#: data/org.gnome.Archimedes.desktop.in:10
+msgid "archive;zip;tar;compress;extract;backup;"
+msgstr "归档;zip;tar;压缩;解压;备份;"
+
+#: data/org.gnome.Archimedes.desktop.in:20 src/fr-window.c:1611
+#: src/fr-window-ops.c:596 src/fr-dialogs.c:1148
 msgid "New Archive"
 msgstr "新建归档"
 
-msgid "Open Archive"
-msgstr "打开归档"
+#: src/fr-application.c:268
+msgid "Create a new archive"
+msgstr "新建归档"
 
-msgid "Save Archive As"
-msgstr "归档另存为"
+#: src/fr-window.c:340
+msgid "Open Folder"
+msgstr "打开文件夹"
 
-msgid "Close Archive"
-msgstr "关闭归档"
+#: src/fr-window.c:342 src/fr-window.c:1822
+msgid "Open"
+msgstr "打开"
 
-msgid "Quit"
-msgstr "退出"
+#: src/fr-window.c:343 src/fr-window.c:1620
+msgid "Extract…"
+msgstr "提取…"
 
-msgid "Extract"
-msgstr "提取"
+#: src/fr-window.c:348
+msgid "Copy"
+msgstr "复制"
 
-msgid "Add Files"
-msgstr "添加文件"
+#: src/fr-window.c:350
+msgid "Cut"
+msgstr "剪切"
 
-msgid "Select All"
-msgstr "全选"
+#: src/fr-window.c:358
+msgid "Rename…"
+msgstr "重命名…"
 
-msgid "Find"
-msgstr "查找"
-
-msgid "Stop Operation"
-msgstr "停止操作"
-
+#: src/fr-window.c:359 src/fr-window.c:1830 src/fr-dialogs.c:1159
 msgid "Delete"
 msgstr "删除"
 
-msgid "archive"
-msgstr "归档"
+#: src/fr-window.c:792 src/fr-window.c:1848
+msgid "No archive opened"
+msgstr "未打开归档"
 
-msgid "Archive formats"
-msgstr "归档格式"
+#: src/fr-window.c:796
+msgid "No comment"
+msgstr "无注释"
 
-msgid "Archives"
-msgstr "归档"
+#: src/fr-window.c:835
+#, c-format
+msgid "%u file selected · %s"
+msgid_plural "%u files selected · %s"
+msgstr[0] "已选 %u 个文件 · %s"
 
+#: src/fr-window.c:843
+#, c-format
+msgid "%u file · %s"
+msgid_plural "%u files · %s"
+msgstr[0] "%u 个文件 · %s"
+
+#: src/fr-window.c:1053
+msgid "Folder not found"
+msgstr "未找到文件夹"
+
+#: src/fr-window.c:1231
+msgid "Could not reload the archive"
+msgstr "无法重新加载归档"
+
+#: src/fr-window.c:1243 src/fr-window-ops.c:349 src/fr-window-ops.c:416
 msgid "Loading…"
 msgstr "正在加载…"
 
+#: src/fr-window.c:1286 src/fr-window.c:1834 src/fr-window.c:2166
+#: src/fr-dialogs.c:501 src/fr-dialogs.c:864 src/fr-dialogs.c:1031
+msgid "Archive"
+msgstr "归档"
+
+#: src/fr-window.c:1487
+msgid "The GNOME-PLUS Project"
+msgstr "GNOME-PLUS 项目"
+
+#: src/fr-window.c:1489
+msgid "Copyright © the Archimedes authors"
+msgstr "© Archimedes 作者"
+
+#: src/fr-window.c:1491
+msgid ""
+"Create and modify archives.\n"
+"Archimedes is part of the GNOME-PLUS suite."
+msgstr ""
+"创建和修改归档。\n"
+"Archimedes 是 GNOME-PLUS 套件的一部分。"
+
+#: src/fr-window.c:1581 src/fr-dialogs.c:873 src/fr-dialogs.c:1017
+msgid "Name"
+msgstr "名称"
+
+#: src/fr-window.c:1583 src/fr-dialogs.c:1017
+msgid "Size"
+msgstr "大小"
+
+#: src/fr-window.c:1585 src/fr-dialogs.c:1017
+msgid "Modified"
+msgstr "修改时间"
+
+#: src/fr-window.c:1587 src/fr-dialogs.c:1017
+msgid "Path"
+msgstr "路径"
+
+#: src/fr-window.c:1593 src/fr-dialogs.c:1023
+msgid "Ascending"
+msgstr "升序"
+
+#: src/fr-window.c:1595 src/fr-dialogs.c:1023
+msgid "Descending"
+msgstr "降序"
+
+#: src/fr-window.c:1612
+msgid "Open…"
+msgstr "打开…"
+
+#: src/fr-window.c:1613
+msgid "Save Archive As…"
+msgstr "归档另存为…"
+
+#: src/fr-window.c:1619 src/fr-window.c:1926
+msgid "Add Files…"
+msgstr "添加文件…"
+
+#: src/fr-window.c:1621
+msgid "Test Integrity"
+msgstr "测试完整性"
+
+#: src/fr-window.c:1622 src/fr-window.c:1913 src/fr-dialogs.c:851
+#: src/fr-dialogs.c:858 src/fr-dialogs.c:1160
+msgid "Properties"
+msgstr "属性"
+
+#: src/fr-window.c:1630 src/fr-window.c:1934 src/fr-dialogs.c:1076
+msgid "Sort By"
+msgstr "排序方式"
+
+#: src/fr-window.c:1642 src/fr-dialogs.c:1028 src/fr-dialogs.c:1161
+msgid "Preferences"
+msgstr "首选项"
+
+#: src/fr-window.c:1643 src/fr-dialogs.c:1141 src/fr-dialogs.c:1162
+msgid "Keyboard Shortcuts"
+msgstr "键盘快捷键"
+
+#: src/fr-window.c:1644
+msgid "About Archimedes"
+msgstr "关于 Archimedes"
+
+#: src/fr-window.c:1645 src/fr-dialogs.c:1152
+msgid "Quit"
+msgstr "退出"
+
+#: src/fr-window.c:1789
+msgid "Find (Ctrl+F)"
+msgstr "查找 (Ctrl+F)"
+
+#: src/fr-window.c:1800
+msgid "Main Menu"
+msgstr "主菜单"
+
+#: src/fr-window.c:1812
+msgid "Actions"
+msgstr "操作"
+
+#: src/fr-window.c:1826 src/fr-dialogs.c:1153
+msgid "Extract"
+msgstr "提取"
+
+#: src/fr-window.c:1842
+msgid "Commentary archive"
+msgstr "归档注释"
+
+#: src/fr-window.c:1868
+msgid "Back"
+msgstr "后退"
+
+#: src/fr-window.c:1871
+msgid "Forward"
+msgstr "前进"
+
+#: src/fr-window.c:1888
+msgid "Folder path inside the archive…"
+msgstr "归档内的文件夹路径…"
+
+#: src/fr-window.c:1903
+msgid "Folder options"
+msgstr "文件夹选项"
+
+#: src/fr-window.c:1907
+msgid "Up one level"
+msgstr "向上一级"
+
+#: src/fr-window.c:1909 src/fr-dialogs.c:1155
+msgid "Select All"
+msgstr "全选"
+
+#: src/fr-window.c:1950
+msgid "Search files…"
+msgstr "搜索文件…"
+
+#: src/fr-window.c:2003
+msgid "No Archive Opened"
+msgstr "未打开归档"
+
+#: src/fr-window.c:2005
+msgid "Open an archive or create a new one to get started"
+msgstr "打开一个归档或新建归档以开始使用"
+
+#: src/fr-window.c:2012
+msgid "_Open…"
+msgstr "_打开…"
+
+#: src/fr-window.c:2017
+msgid "_New Archive"
+msgstr "_新建归档"
+
+#: src/fr-window.c:2026
+msgid "Recent Archives"
+msgstr "最近打开的归档"
+
+#: src/fr-window.c:2063
+msgid "Loading archive…"
+msgstr "正在加载归档…"
+
+#: src/fr-window.c:2075
+msgid "Empty Folder"
+msgstr "空文件夹"
+
+#: src/fr-window.c:2076
+msgid "There are no files here"
+msgstr "此处没有文件"
+
+#: src/fr-window.c:2085
+msgid "Archive is empty"
+msgstr "归档为空"
+
+#: src/fr-window.c:2095
+msgid "No Results Found"
+msgstr "未找到结果"
+
+#: src/fr-window.c:2096
+msgid "No files match your search"
+msgstr "没有符合搜索条件的文件"
+
+#: src/fr-window.c:2098
+msgid "Clear Search"
+msgstr "清除搜索"
+
+#: src/fr-window.c:2146 src/fr-dialogs.c:1158
+msgid "Stop Operation"
+msgstr "停止操作"
+
+#: src/fr-window-ops.c:34
+msgid "archive"
+msgstr "归档"
+
+#: src/fr-window-ops.c:208
+msgid "Archive formats"
+msgstr "归档格式"
+
+#: src/fr-window-ops.c:231
+msgid "Archives"
+msgstr "归档"
+
+#: src/fr-window-ops.c:244 src/fr-dialogs.c:289
+msgid "All Files"
+msgstr "所有文件"
+
+#: src/fr-window-ops.c:391 src/fr-archive.c:325
+msgid "Could not open the archive"
+msgstr "无法打开归档"
+
+#: src/fr-window-ops.c:455 src/fr-dialogs.c:1149
+msgid "Open Archive"
+msgstr "打开归档"
+
+#: src/fr-window-ops.c:456
 msgid "_Open"
 msgstr "_打开"
 
+#: src/fr-window-ops.c:502 src/fr-archive.c:1091 src/fr-archive.c:1098
+msgid "Could not create the archive"
+msgstr "无法创建归档"
+
+#: src/fr-window-ops.c:511
 msgid "New archive created"
 msgstr "已创建新归档"
 
+#: src/fr-window-ops.c:543
 msgid "Creating…"
 msgstr "正在创建…"
 
+#: src/fr-window-ops.c:574 src/fr-window-ops.c:597 src/fr-dialogs.c:581
+msgid "_Create"
+msgstr "_创建"
+
+#: src/fr-window-ops.c:663 src/fr-window-ops.c:706 src/fr-window-ops.c:722
+#: src/fr-window-ops.c:762 src/fr-window-ops.c:786
 msgid "Could not save the archive"
 msgstr "无法保存归档"
 
+#: src/fr-window-ops.c:680
 msgid "Archive saved"
 msgstr "归档已保存"
 
+#: src/fr-window-ops.c:680 src/fr-window-ops.c:1054
 msgid "Show in Files"
 msgstr "在“文件”中显示"
 
+#: src/fr-window-ops.c:808
 msgid "Saving archive…"
 msgstr "正在保存归档…"
 
+#: src/fr-window-ops.c:882 src/fr-window-ops.c:904
 msgid "_Save"
 msgstr "_保存"
 
+#: src/fr-window-ops.c:903 src/fr-dialogs.c:1150
+msgid "Save Archive As"
+msgstr "归档另存为"
+
+#: src/fr-window-ops.c:1054
 msgid "Files extracted"
 msgstr "文件已提取"
 
+#: src/fr-window-ops.c:1079 src/fr-window-ops.c:1164
 msgid "Extraction failed"
 msgstr "提取失败"
 
+#: src/fr-window-ops.c:1130
 msgid "No files were extracted"
 msgstr "未提取任何文件"
 
+#: src/fr-window-ops.c:1136
 msgid "Extracting…"
 msgstr "正在提取…"
 
+#: src/fr-window-ops.c:1165
 msgid "Extracting to remote locations is not supported"
 msgstr "不支持提取到远程位置"
 
+#: src/fr-window-ops.c:1252
 msgid "Files added"
 msgstr "文件已添加"
 
+#: src/fr-window-ops.c:1258 src/fr-window-ops.c:1350
 msgid "Could not add files"
 msgstr "无法添加文件"
 
+#: src/fr-window-ops.c:1269
 msgid "Adding files…"
 msgstr "正在添加文件…"
 
+#: src/fr-window-ops.c:1351 src/fr-window-ops.c:1548 src/fr-window-ops.c:1906
+#: src/fr-window-ops.c:2181 src/fr-archive.c:1081
+msgid "This archive format can only be read"
+msgstr "此归档格式为只读"
+
+#: src/fr-window-ops.c:1356 src/fr-dialogs.c:1154
+msgid "Add Files"
+msgstr "添加文件"
+
+#: src/fr-window-ops.c:1357
 msgid "_Add"
 msgstr "_添加"
 
+#: src/fr-window-ops.c:1397 src/fr-window-ops.c:1428 src/fr-window-ops.c:1469
+#: src/fr-window-ops.c:1547
 msgid "Could not delete files"
 msgstr "无法删除文件"
 
+#: src/fr-window-ops.c:1410
 msgid "Files deleted"
 msgstr "文件已删除"
 
+#: src/fr-window-ops.c:1410
 msgid "Undo"
 msgstr "撤销"
 
+#: src/fr-window-ops.c:1482
 msgid "Deleting…"
 msgstr "正在删除…"
 
+#: src/fr-window-ops.c:1576
 #, c-format
 msgid "Are you sure you want to delete %u file from the archive?"
 msgid_plural ""
 "Are you sure you want to delete these %u files from the archive?"
 msgstr[0] "确定要从归档中删除此 %u 个文件吗？"
 
+#: src/fr-window-ops.c:1581
 msgid "Delete Files?"
 msgstr "删除文件？"
 
+#: src/fr-window-ops.c:1583 src/fr-window-ops.c:1943 src/fr-dialogs.c:344
+#: src/fr-dialogs.c:579 src/fr-dialogs.c:683
+msgid "_Cancel"
+msgstr "_取消"
+
+#: src/fr-window-ops.c:1584
 msgid "_Delete"
 msgstr "_删除"
 
+#: src/fr-window-ops.c:1617
 msgid "Could not restore the files"
 msgstr "无法恢复文件"
 
+#: src/fr-window-ops.c:1627
 msgid "Files restored"
 msgstr "文件已恢复"
 
+#: src/fr-window-ops.c:1649
 msgid "Restoring…"
 msgstr "正在恢复…"
 
+#: src/fr-window-ops.c:1689
 msgid "Renamed"
 msgstr "已重命名"
 
+#: src/fr-window-ops.c:1695 src/fr-window-ops.c:1905
 msgid "Could not rename the file"
 msgstr "无法重命名文件"
 
+#: src/fr-window-ops.c:1706
 msgid "Renaming…"
 msgstr "正在重命名…"
 
+#: src/fr-window-ops.c:1775
 msgid "The name cannot be empty"
 msgstr "名称不能为空"
 
+#: src/fr-window-ops.c:1782
 msgid "The name cannot contain slashes"
 msgstr "名称不能包含斜杠"
 
+#: src/fr-window-ops.c:1815
 msgid "A file with that name already exists in this folder"
 msgstr "此文件夹中已存在同名文件"
 
+#: src/fr-window-ops.c:1923 src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Rename"
+msgstr "重命名"
+
+#: src/fr-window-ops.c:1930
 msgid "New Name"
 msgstr "新名称"
 
+#: src/fr-window-ops.c:1948 src/fr-dialogs.c:750
+msgid "_Rename"
+msgstr "_重命名"
+
+#: src/fr-window-ops.c:2030 src/fr-window-ops.c:2101
 msgid "Could not copy files"
 msgstr "无法复制文件"
 
+#: src/fr-window-ops.c:2060
 msgid "Files copied"
 msgstr "文件已复制"
 
+#: src/fr-window-ops.c:2122
 msgid "Copying…"
 msgstr "正在复制…"
 
+#: src/fr-window-ops.c:2180
 msgid "Could not cut files"
 msgstr "无法剪切文件"
 
+#: src/fr-window-ops.c:2218 src/fr-window-ops.c:2268
 msgid "Could not open the file"
 msgstr "无法打开文件"
 
+#: src/fr-window-ops.c:2346
 msgid "The archive is intact"
 msgstr "归档完好无损"
 
+#: src/fr-window-ops.c:2349
 msgid "Archive test failed"
 msgstr "归档测试失败"
 
+#: src/fr-window-ops.c:2362
 msgid "Testing archive…"
 msgstr "正在测试归档…"
 
+#: src/fr-window-ops.c:2475
 msgid "Password required"
 msgstr "需要密码"
 
-msgid "Open Folder"
-msgstr "打开文件夹"
+#: src/fr-archive.c:100 src/fr-dialogs.c:1001
+msgid "ZIP archive (.zip)"
+msgstr "ZIP 归档 (.zip)"
 
-msgid "Open"
-msgstr "打开"
+#: src/fr-archive.c:101 src/fr-dialogs.c:1001
+msgid "7z archive (.7z)"
+msgstr "7z 归档 (.7z)"
 
-msgid "Extract…"
-msgstr "提取…"
+#: src/fr-archive.c:102 src/fr-dialogs.c:1002
+msgid "Tar archive (.tar)"
+msgstr "Tar 归档 (.tar)"
 
-msgid "Copy"
-msgstr "复制"
+#: src/fr-archive.c:103 src/fr-dialogs.c:1002
+msgid "Tar with gzip (.tar.gz)"
+msgstr "Tar（gzip） (.tar.gz)"
 
-msgid "Cut"
-msgstr "剪切"
+#: src/fr-archive.c:104 src/fr-dialogs.c:1003
+msgid "Tar with xz (.tar.xz)"
+msgstr "Tar（xz） (.tar.xz)"
 
-msgid "Rename…"
-msgstr "重命名…"
+#: src/fr-archive.c:105 src/fr-dialogs.c:1003
+msgid "Tar with bzip2 (.tar.bz2)"
+msgstr "Tar（bzip2） (.tar.bz2)"
 
-msgid "File Roller"
-msgstr "File Roller"
+#: src/fr-archive.c:106 src/fr-dialogs.c:1004
+msgid "Tar with zstd (.tar.zst)"
+msgstr "Tar（zstd） (.tar.zst)"
 
-msgid "Archive Manager"
-msgstr "归档管理器"
+#: src/fr-archive.c:107 src/fr-dialogs.c:1004
+msgid "Tar with lz4 (.tar.lz4)"
+msgstr "Tar（lz4） (.tar.lz4)"
 
-msgid "Search results"
-msgstr "搜索结果"
+#: src/fr-archive.c:288
+msgid "Operation cancelled"
+msgstr "操作已取消"
 
+#: src/fr-archive.c:879 src/fr-archive.c:2283 src/fr-archive.c:2301
+msgid "The archive is damaged"
+msgstr "归档已损坏"
+
+#: src/fr-archive.c:1312
 #, c-format
-msgid "%u file selected · %s"
-msgid_plural "%u files selected · %s"
-msgstr[0] "已选 %u 个文件 · %s"
+msgid "Could not create link “%s”"
+msgstr "无法创建链接“%s”"
 
+#: src/fr-archive.c:1332 src/fr-archive.c:1371
 #, c-format
-msgid "%u file · %s"
-msgid_plural "%u files · %s"
-msgstr[0] "%u 个文件 · %s"
+msgid "Could not write “%s”: %s"
+msgstr "无法写入“%s”：%s"
 
-msgid "No archive opened"
-msgstr "未打开归档"
+#: src/fr-archive.c:1351 src/fr-archive.c:1407
+msgid "Error while extracting the archive"
+msgstr "提取归档时出错"
 
-msgid "Folder not found"
-msgstr "未找到文件夹"
+#: src/fr-archive.c:1670 src/fr-archive.c:1692 src/fr-archive.c:1754
+#: src/fr-archive.c:1773 src/fr-archive.c:1879 src/fr-archive.c:1919
+#: src/fr-archive.c:1940 src/fr-archive.c:1986
+msgid "Could not write the archive"
+msgstr "无法写入归档"
 
-msgid "Could not reload the archive"
-msgstr "无法重新加载归档"
+#: src/fr-archive.c:1849
+msgid "This archive format cannot be modified"
+msgstr "此归档格式无法修改"
 
-msgid "The GNOME Project"
-msgstr "GNOME 项目"
+#: src/fr-archive.c:1858
+#, c-format
+msgid "Could not create a temporary file: %s"
+msgstr "无法创建临时文件：%s"
 
-msgid "Copyright © the File Roller authors"
-msgstr "© File Roller 作者"
+#: src/fr-archive.c:1933 src/fr-archive.c:1958
+msgid "Error while reading the archive"
+msgstr "读取归档时出错"
 
-msgid ""
-"Create and modify archives.\n"
-"GTK 4 / libadwaita port of File Roller."
-msgstr ""
-"创建和修改归档。\n"
-"File Roller 的 GTK 4 / libadwaita 移植版。"
+#: src/fr-archive.c:1998
+#, c-format
+msgid "Could not replace the archive: %s"
+msgstr "无法替换归档：%s"
 
-msgid "Open…"
-msgstr "打开…"
+#: src/fr-archive.c:2254
+msgid "A password is needed to test this archive"
+msgstr "测试此归档需要密码"
 
-msgid "Save Archive As…"
-msgstr "归档另存为…"
+#: src/fr-dialogs.c:166
+msgid "Select Destination Folder"
+msgstr "选择目标文件夹"
 
-msgid "Add Files…"
-msgstr "添加文件…"
+#: src/fr-dialogs.c:167
+msgid "_Select"
+msgstr "_选择"
 
-msgid "Test Integrity"
-msgstr "测试完整性"
+#: src/fr-dialogs.c:185 src/fr-dialogs.c:266
+msgid "Choose a destination folder"
+msgstr "选择目标文件夹"
 
-msgid "About File Roller"
-msgstr "关于 File Roller"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Ask for each file"
+msgstr "逐个询问"
 
-msgid "Back"
-msgstr "后退"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Overwrite"
+msgstr "覆盖"
 
-msgid "Forward"
-msgstr "前进"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Skip"
+msgstr "跳过"
 
-msgid "Main Menu"
-msgstr "主菜单"
+#: src/fr-dialogs.c:251
+msgid "Extract Archive"
+msgstr "提取归档"
 
-msgid "Find (Ctrl+F)"
-msgstr "查找 (Ctrl+F)"
+#: src/fr-dialogs.c:255
+msgid "Destination Folder"
+msgstr "目标文件夹"
 
-msgid "Extract (Ctrl+E)"
-msgstr "提取 (Ctrl+E)"
+#: src/fr-dialogs.c:259
+msgid "Extract to"
+msgstr "提取到"
 
-msgid "Search files…"
-msgstr "搜索文件…"
+#: src/fr-dialogs.c:270
+msgid "_Select…"
+msgstr "_选择…"
 
-msgid "Up one level"
-msgstr "向上一级"
+#: src/fr-dialogs.c:278
+msgid "Files"
+msgstr "文件"
 
-msgid "Folder path inside the archive…"
-msgstr "归档内的文件夹路径…"
+#: src/fr-dialogs.c:291
+msgid "Selected Files Only"
+msgstr "仅所选文件"
 
-msgid "No Archive Opened"
-msgstr "未打开归档"
+#: src/fr-dialogs.c:305
+msgid "Options"
+msgstr "选项"
 
-msgid "Open an archive or create a new one to get started"
-msgstr "打开一个归档或新建归档以开始使用"
+#: src/fr-dialogs.c:310 src/fr-dialogs.c:1061
+msgid "Keep Folder Structure"
+msgstr "保持文件夹结构"
 
-msgid "_Open…"
-msgstr "_打开…"
+#: src/fr-dialogs.c:323 src/fr-dialogs.c:1067
+msgid "When a File Already Exists"
+msgstr "当文件已存在时"
 
-msgid "_New Archive"
-msgstr "_新建归档"
+#: src/fr-dialogs.c:333 src/fr-dialogs.c:546
+msgid "Encryption"
+msgstr "加密"
 
-msgid "Recent Archives"
-msgstr "最近打开的归档"
+#: src/fr-dialogs.c:338 src/fr-dialogs.c:557 src/fr-dialogs.c:680
+msgid "Password"
+msgstr "密码"
 
-msgid "Loading archive…"
-msgstr "正在加载归档…"
+#: src/fr-dialogs.c:344
+msgid "_Extract"
+msgstr "_提取"
 
-msgid "Empty Folder"
-msgstr "空文件夹"
+#: src/fr-dialogs.c:440
+msgid "Please enter a password"
+msgstr "请输入密码"
 
-msgid "There are no files here"
-msgstr "此处没有文件"
+#: src/fr-dialogs.c:446
+msgid "The passwords do not match"
+msgstr "两次输入的密码不一致"
 
-msgid "No Results Found"
-msgstr "未找到结果"
+#: src/fr-dialogs.c:497
+msgid "Archive Options"
+msgstr "归档选项"
 
-msgid "No files match your search"
-msgstr "没有符合搜索条件的文件"
+#: src/fr-dialogs.c:531 src/fr-dialogs.c:880
+msgid "Format"
+msgstr "格式"
 
-msgid "Clear Search"
-msgstr "清除搜索"
+#: src/fr-dialogs.c:539 src/fr-dialogs.c:1046
+msgid "Compression Level"
+msgstr "压缩级别"
+
+#: src/fr-dialogs.c:551
+msgid "Password Protect"
+msgstr "密码保护"
+
+#: src/fr-dialogs.c:564
+msgid "Confirm Password"
+msgstr "确认密码"
+
+#: src/fr-dialogs.c:661
+msgid "Password Required"
+msgstr "需要密码"
+
+#: src/fr-dialogs.c:665
+#, c-format
+msgid "Enter the password for the archive “%s”:"
+msgstr "请输入归档“%s”的密码："
+
+#: src/fr-dialogs.c:668
+msgid "Enter the archive password:"
+msgstr "请输入归档密码："
+
+#: src/fr-dialogs.c:683
+msgid "_Unlock"
+msgstr "_解锁"
+
+#: src/fr-dialogs.c:746
+msgid "A file with the same name already exists"
+msgstr "已存在同名文件"
+
+#: src/fr-dialogs.c:748
+msgid "_Skip"
+msgstr "_跳过"
+
+#: src/fr-dialogs.c:749
+msgid "Skip _All"
+msgstr "跳过_全部"
+
+#: src/fr-dialogs.c:751
+msgid "Rename _All"
+msgstr "重命名_全部"
+
+#: src/fr-dialogs.c:752
+msgid "_Overwrite"
+msgstr "_覆盖"
+
+#: src/fr-dialogs.c:754
+msgid "Overwrite _All"
+msgstr "覆盖_全部"
+
+#: src/fr-dialogs.c:789
+msgid "_Close"
+msgstr "_关闭"
+
+#: src/fr-dialogs.c:801
+msgid "Error"
+msgstr "错误"
+
+#: src/fr-dialogs.c:809
+msgid "Information"
+msgstr "信息"
+
+#: src/fr-dialogs.c:874 src/fr-dialogs.c:1157
+msgid "Location"
+msgstr "位置"
+
+#: src/fr-dialogs.c:884
+msgid "Size on Disk"
+msgstr "磁盘大小"
+
+#: src/fr-dialogs.c:887
+msgid "Encrypted"
+msgstr "已加密"
+
+#: src/fr-dialogs.c:888 src/fr-dialogs.c:890
+msgid "Yes"
+msgstr "是"
+
+#: src/fr-dialogs.c:888 src/fr-dialogs.c:890
+msgid "No"
+msgstr "否"
+
+#: src/fr-dialogs.c:889
+msgid "Writable"
+msgstr "可写入"
+
+#: src/fr-dialogs.c:894
+msgid "Contents"
+msgstr "内容"
+
+#: src/fr-dialogs.c:898
+msgid "Files and Folders"
+msgstr "文件和文件夹"
+
+#: src/fr-dialogs.c:902
+msgid "Uncompressed Size"
+msgstr "未压缩大小"
+
+#: src/fr-dialogs.c:909
+#, c-format
+msgid "%.0f%% of the original size"
+msgstr "为原始大小的 %.0f%%"
+
+#: src/fr-dialogs.c:912
+msgid "—"
+msgstr "—"
+
+#: src/fr-dialogs.c:913
+msgid "Compressed Size"
+msgstr "已压缩大小"
+
+#: src/fr-dialogs.c:1037
+msgid "Creating Archives"
+msgstr "创建归档"
+
+#: src/fr-dialogs.c:1040
+msgid "Default Format"
+msgstr "默认格式"
+
+#: src/fr-dialogs.c:1056
+msgid "Extracting Archives"
+msgstr "提取归档"
+
+#: src/fr-dialogs.c:1073
+msgid "Viewing"
+msgstr "查看"
+
+#: src/fr-dialogs.c:1080
+msgid "Sort Order"
+msgstr "排序顺序"
+
+#: src/fr-dialogs.c:1086
+msgid "Add Opened Archives to Recent Files"
+msgstr "将打开的归档添加到最近文件"
+
+#: src/fr-dialogs.c:1093
+msgid "Ask Before Deleting Files"
+msgstr "删除文件前先询问"
+
+#: src/fr-dialogs.c:1151
+msgid "Close Archive"
+msgstr "关闭归档"
+
+#: src/fr-dialogs.c:1156
+msgid "Find"
+msgstr "查找"

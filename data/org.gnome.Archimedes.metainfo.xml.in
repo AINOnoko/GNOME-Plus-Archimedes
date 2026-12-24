@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.gnome.FileRoller4</id>
+  <id>org.gnome.Archimedes</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-2.0-or-later</project_license>
 
-  <name>File Roller</name>
-  <summary>Archive manager for GNOME</summary>
+  <name>Archimedes</name>
+  <summary>Archive manager from the GNOME-PLUS suite</summary>
   <description>
     <p>
-      File Roller lets you create and modify archives, view their
+      Archimedes is the archive manager of the GNOME-PLUS suite.
+      It lets you create and modify archives, view their
       contents, and extract the files they contain.
     </p>
     <p>
-      This is the GTK 4 / libadwaita port of the original GTK 3
-      File Roller. It opens virtually every archive format through
+      Archimedes is built from scratch on GTK 4 and libadwaita.
+      It opens virtually every archive format through
       libarchive — ZIP, 7z, tar and its compressed variants, RAR
       (read-only), ISO images and many more — and supports
       encrypted archives.
@@ -21,14 +22,10 @@
   </description>
 
   <provides>
-    <id>file-roller</id>
-    <binary>file-roller-gtk4</binary>
+    <binary>archimedes</binary>
   </provides>
 
-  <launchable type="desktop-id">org.gnome.FileRoller4.desktop</launchable>
-
-  <url type="homepage">https://gitlab.gnome.org/GNOME/file-roller</url>
-  <url type="bugtracker">https://gitlab.gnome.org/GNOME/file-roller/-/issues</url>
+  <launchable type="desktop-id">org.gnome.Archimedes.desktop</launchable>
 
   <categories>
     <category>Utility</category>

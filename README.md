@@ -1,18 +1,30 @@
-# File Roller 4
+# Archimedes
 
 [![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](COPYING)
-[![GTK](https://img.shields.io/badge/GTK-4.12%2B-lightgrey.svg)](#cборка)
-[![libadwaita](https://img.shields.io/badge/libadwaita-1.5%2B-lightgrey.svg)](#cборка)
+[![GTK](https://img.shields.io/badge/GTK-4.12%2B-lightgrey.svg)](#сборка)
+[![libadwaita](https://img.shields.io/badge/libadwaita-1.5%2B-lightgrey.svg)](#сборка)
 
-Современный архиватор для рабочего стола GNOME на **GTK 4** и **libadwaita**,
+Архиватор из пакета программ **GNOME-PLUS** на **GTK 4** и **libadwaita**,
 написанный на C с бэкендом на **libarchive**. Идентификатор приложения —
-`org.gnome.FileRoller4`.
+`org.gnome.Archimedes`.
 
-![Главное окно File Roller 4](docs/screenshot.png)
+![Главное окно Archimedes](docs/screenshot.png)
+
+## Интерфейс
+
+- **Левый сайдбар**: поиск, главное меню и сетка действий
+  **Actions** — Open / Extract / Delete / Archive; недоступные действия
+  автоматически затеняются. Ниже — секция **Commentary archive** с
+  комментарием открытого ZIP-архива.
+- **Поле пути в шапке контента**: ввод адреса папки внутри архива
+  (`Ctrl+L`), кнопка меню папки (Up, Select All, Properties), переходы
+  Back/Forward по истории навигации.
+- **Адаптивность**: на узких окнах сайдбар сворачивается в отдельную
+  страницу с кнопкой «назад» (как в мобильных приложениях GNOME).
 
 ## Возможности
 
-- **Просмотр архивов**: навигация по папкам, хлебные крошки, поиск, сортировка
+- **Просмотр архивов**: навигация по папкам, поле пути, поиск, сортировка
   по имени/размеру/дате, список недавних архивов.
 - **Создание и запись**: ZIP, 7z, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, TAR.ZST, TAR.LZ4.
 - **Чтение**: RAR, ISO, CAB, DEB и другие форматы, поддерживаемые libarchive.
@@ -20,9 +32,11 @@
   папок и выбором политики перезаписи.
 - **Редактирование архивов**: добавление, удаление и переименование записей
   с отменой последнего удаления (Undo).
+- **Комментарий архива**: чтение комментария ZIP-архива (запись EOCD)
+  и отображение в сайдбаре.
 - **Шифрование**: ZIP и 7z с AES-256; пароль запрашивается при извлечении
   и проверке зашифрованного архива.
-- **Проверка целостности** (`Тест`) и диалог **Свойств** архива.
+- **Проверка целостности** (`Test`) и диалог **Properties** архива.
 - **Drag-and-drop**: файлы можно перетаскивать прямо в окно приложения.
 - **Локализация**: по умолчанию интерфейс английский (исходные строки); переводы для всех официальных языков ООН — арабского, китайского (упрощённого), испанского, русского и французского (`po/*.po`), с plural-формами по правилам каждого языка. Язык выбирается локалью системы.
 
@@ -56,8 +70,8 @@ sudo pacman -S meson ninja gettext gtk4 libadwaita libarchive glib2
 ### Команды сборки
 
 ```sh
-git clone https://github.com/USERNAME/file-roller-gtk4.git
-cd file-roller-gtk4
+git clone https://github.com/USERNAME/archimedes.git
+cd archimedes
 
 meson setup build
 meson compile -C build
@@ -76,12 +90,12 @@ meson install -C build
 ### Запуск
 
 ```sh
-file-roller-gtk4                 # стартовый экран с недавними архивами
-file-roller-gtk4 archive.zip     # открыть конкретный архив
+archimedes                 # стартовый экран с недавними архивами
+archimedes archive.zip     # открыть конкретный архив
 ```
 
 Также приложение появляется в меню приложений (файл
-`org.gnome.FileRoller4.desktop`) и поддерживает действие «Новый архив».
+`org.gnome.Archimedes.desktop`) и поддерживает действие «New Archive».
 
 ## Структура проекта
 

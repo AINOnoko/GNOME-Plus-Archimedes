@@ -780,7 +780,7 @@ save_as_start (SaveAsCtx *ctx)
   GListStore *store;
   guint n;
 
-  ctx->temp_dir = g_dir_make_tmp ("file-roller-save-XXXXXX", &error);
+  ctx->temp_dir = g_dir_make_tmp ("archimedes-save-XXXXXX", &error);
   if (ctx->temp_dir == NULL)
     {
       fr_window_show_error (self, _("Could not save the archive"),
@@ -1463,7 +1463,7 @@ fr_window_start_delete (FrWindow *self, GPtrArray *files)
   ctx->window = g_object_ref (self);
   ctx->files = files;
 
-  temp_dir = g_dir_make_tmp ("file-roller-backup-XXXXXX", &error);
+  temp_dir = g_dir_make_tmp ("archimedes-backup-XXXXXX", &error);
   if (temp_dir == NULL)
     {
       fr_window_show_error (self, _("Could not delete files"),
@@ -2095,7 +2095,7 @@ copy_start (CopyCtx *ctx)
   gchar *temp_dir;
   GPtrArray *items;
 
-  temp_dir = g_dir_make_tmp ("file-roller-copy-XXXXXX", &error);
+  temp_dir = g_dir_make_tmp ("archimedes-copy-XXXXXX", &error);
   if (temp_dir == NULL)
     {
       fr_window_show_error (self, _("Could not copy files"),
@@ -2484,7 +2484,7 @@ fr_window_prepare_drag (FrWindow *self, GtkWidget *row)
       g_ptr_array_add (top_files, g_object_ref (dragged));
     }
 
-  temp_dir = g_dir_make_tmp ("file-roller-drag-XXXXXX", &error);
+  temp_dir = g_dir_make_tmp ("archimedes-drag-XXXXXX", &error);
   if (temp_dir == NULL)
     {
       g_clear_error (&error);

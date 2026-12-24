@@ -772,30 +772,28 @@ navigate_up (FrWindow *self)
 void
 fr_window_refresh_title (FrWindow *self)
 {
-  GFile *file = self->archive != NULL ? fr_archive_get_file (self->archive)
-                                      : NULL;
+  GFile *file = fr_archive_get_file (self->archive);
 
   if (file == NULL)
-    {
-      adw_window_title_set_title (self->title_widget, _("File Roller"));
-      adw_window_title_set_subtitle (self->title_widget,
-                                     _("Archive Manager"));
-      return;
-    }
-
-  gchar *name = g_file_get_basename (file);
-  adw_window_title_set_title (self->title_widget, name);
-  g_free (name);
-
-  if (self->search_query != NULL && self->search_query[0] != '\0')
-    adw_window_title_set_subtitle (self->title_widget, _("Search results"));
-  else if (self->current_path != NULL && self->current_path[0] != '\0')
-    adw_window_title_set_subtitle (self->title_widget, self->current_path);
+    gtk_window_set_title (GTK_WINDOW (self), _("Archimedes"));
   else
     {
-      const gchar *format = fr_archive_get_format_name (self->archive);
-      adw_window_title_set_subtitle (self->title_widget,
-                                     format != NULL ? format : "");
+      gchar *name = g_file_get_basename (file);
+      gtk_window_set_title (GTK_WINDOW (self), name);
+      g_free (name);
+    }
+
+  /* Sidebar comment section */
+  if (self->comment_label != NULL)
+    {
+      const gchar *comment = fr_archive_get_comment (self->archive);
+
+      if (file == NULL)
+        gtk_label_set_text (self->comment_label, _("No archive opened"));
+      else if (comment != NULL && comment[0] != '\0')
+        gtk_label_set_text (self->comment_label, comment);
+      else
+        gtk_label_set_text (self->comment_label, _("No comment"));
     }
 }
 
@@ -867,6 +865,12 @@ fr_window_update_visible_state (FrWindow *self)
 
   store = fr_archive_get_files (self->archive);
   guint n = g_list_model_get_n_items (G_LIST_MODEL (store));
+
+  if (n == 0)
+    {
+      gtk_stack_set_visible_child_name (self->main_stack, "empty-archive");
+      return;
+    }
   for (guint i = 0; i < n; i++)
     {
       FrArchiveFile *file = FR_ARCHIVE_FILE (
@@ -952,8 +956,6 @@ fr_window_refresh_actions (FrWindow *self)
   gtk_widget_set_sensitive (GTK_WIDGET (self->forward_button),
                             !busy && !g_queue_is_empty (&self->forward_queue));
   gtk_widget_set_sensitive (GTK_WIDGET (self->add_button), writable && !busy);
-  gtk_widget_set_sensitive (GTK_WIDGET (self->extract_button),
-                            has_archive && !busy);
   gtk_widget_set_sensitive (GTK_WIDGET (self->search_button),
                             has_archive && !busy);
 
@@ -963,25 +965,15 @@ fr_window_refresh_actions (FrWindow *self)
 /* ------------------------------------------------------------------ */
 /* Path bar                                                           */
 
-static void
-path_segment_clicked (GtkButton *button, gpointer user_data)
-{
-  FrWindow *self = user_data;
-  const gchar *target = g_object_get_data (G_OBJECT (button), "target-path");
-
-  fr_window_navigate_to (self, target != NULL ? target : "");
-}
-
-static void
-show_path_buttons (FrWindow *self)
-{
-  gtk_stack_set_visible_child_name (self->path_stack, "buttons");
-}
-
-static void
-show_location_entry (FrWindow *self)
+void
+fr_window_refresh_pathbar (FrWindow *self)
 {
   gchar *text;
+
+  /* The location entry lives in the header bar and always shows the
+   * current folder. Never overwrite text the user is typing. */
+  if (gtk_widget_has_focus (GTK_WIDGET (self->location_entry)))
+    return;
 
   if (self->current_path != NULL && self->current_path[0] != '\0')
     text = g_strconcat ("/", self->current_path, NULL);
@@ -990,69 +982,6 @@ show_location_entry (FrWindow *self)
 
   gtk_editable_set_text (GTK_EDITABLE (self->location_entry), text);
   g_free (text);
-  gtk_stack_set_visible_child_name (self->path_stack, "location");
-  gtk_widget_grab_focus (GTK_WIDGET (self->location_entry));
-  gtk_editable_select_region (GTK_EDITABLE (self->location_entry), 0, -1);
-}
-
-void
-fr_window_refresh_pathbar (FrWindow *self)
-{
-  GFile *file;
-  GtkWidget *child;
-
-  while ((child = gtk_widget_get_first_child (GTK_WIDGET (self->path_buttons_box))) != NULL)
-    gtk_box_remove (self->path_buttons_box, child);
-
-  file = fr_archive_get_file (self->archive);
-  if (file == NULL)
-    {
-      GtkWidget *label = gtk_label_new (_("No archive opened"));
-      gtk_widget_add_css_class (label, "dim-label");
-      gtk_label_set_xalign (GTK_LABEL (label), 0.0);
-      gtk_box_append (self->path_buttons_box, label);
-      return;
-    }
-
-  /* Root segment: the archive file name. */
-  gchar *basename = g_file_get_basename (file);
-  GtkButton *button = GTK_BUTTON (gtk_button_new_with_label (basename));
-  g_object_set_data_full (G_OBJECT (button), "target-path",
-                          g_strdup (""), g_free);
-  g_signal_connect (button, "clicked",
-                    G_CALLBACK (path_segment_clicked), self);
-  if (self->current_path == NULL || self->current_path[0] == '\0')
-    gtk_widget_add_css_class (GTK_WIDGET (button), "suggested-action");
-  gtk_box_append (self->path_buttons_box, GTK_WIDGET (button));
-  g_free (basename);
-
-  /* One segment per folder component. */
-  if (self->current_path != NULL && self->current_path[0] != '\0')
-    {
-      gchar **parts = g_strsplit (self->current_path, "/", -1);
-      GString *prefix = g_string_new (NULL);
-
-      for (guint i = 0; parts[i] != NULL; i++)
-        {
-          GtkButton *segment;
-
-          if (prefix->len > 0)
-            g_string_append_c (prefix, '/');
-          g_string_append (prefix, parts[i]);
-
-          segment = GTK_BUTTON (gtk_button_new_with_label (parts[i]));
-          g_object_set_data_full (G_OBJECT (segment), "target-path",
-                                  g_string_free (g_string_new (prefix->str), FALSE),
-                                  g_free);
-          g_signal_connect (segment, "clicked",
-                            G_CALLBACK (path_segment_clicked), self);
-          if (g_strcmp0 (prefix->str, self->current_path) == 0)
-            gtk_widget_add_css_class (GTK_WIDGET (segment), "suggested-action");
-          gtk_box_append (self->path_buttons_box, GTK_WIDGET (segment));
-        }
-      g_string_free (prefix, TRUE);
-      g_strfreev (parts);
-    }
 }
 
 static gboolean
@@ -1069,7 +998,14 @@ location_key_pressed (GtkEventControllerKey *controller,
   (void) state;
   if (keyval == GDK_KEY_Escape)
     {
-      show_path_buttons (self);
+      gchar *text;
+
+      if (self->current_path != NULL && self->current_path[0] != '\0')
+        text = g_strconcat ("/", self->current_path, NULL);
+      else
+        text = g_strdup ("/");
+      gtk_editable_set_text (GTK_EDITABLE (self->location_entry), text);
+      g_free (text);
       gtk_widget_grab_focus (GTK_WIDGET (self->list_view));
       return TRUE;
     }
@@ -1119,7 +1055,6 @@ location_activated (GtkEntry *entry, gpointer user_data)
       return;
     }
 
-  show_path_buttons (self);
   fr_window_navigate_to (self, path);
   gtk_widget_grab_focus (GTK_WIDGET (self->list_view));
 }
@@ -1149,7 +1084,10 @@ search_toggled (GtkToggleButton *button, gpointer user_data)
 
   gtk_search_bar_set_search_mode (self->search_bar, active);
   if (active)
-    gtk_widget_grab_focus (GTK_WIDGET (self->search_entry));
+    {
+      adw_navigation_split_view_set_show_content (self->split_view, TRUE);
+      gtk_widget_grab_focus (GTK_WIDGET (self->search_entry));
+    }
   else
     {
       gtk_editable_set_text (GTK_EDITABLE (self->search_entry), "");
@@ -1311,7 +1249,6 @@ void
 fr_window_after_load_success (FrWindow *self)
 {
   fr_window_reset_navigation (self);
-  show_path_buttons (self);
   fr_window_filter_changed (self);
   fr_window_refresh_pathbar (self);
   fr_window_refresh_title (self);
@@ -1348,8 +1285,8 @@ fr_window_add_recent (FrWindow *self, GFile *file)
   data.display_name = basename;
   data.description = _("Archive");
   data.mime_type = mime;
-  data.app_name = "File Roller";
-  data.app_exec = "file-roller-gtk4 %u";
+  data.app_name = "Archimedes";
+  data.app_exec = "archimedes %u";
 
   gtk_recent_manager_add_full (manager, uri, &data);
 
@@ -1466,14 +1403,10 @@ static void
 act_location (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
   FrWindow *self = user_data;
-  const gchar *visible;
 
   (void) action; (void) parameter;
-  visible = gtk_stack_get_visible_child_name (self->path_stack);
-  if (visible != NULL && g_strcmp0 (visible, "location") == 0)
-    show_path_buttons (self);
-  else
-    show_location_entry (self);
+  gtk_widget_grab_focus (GTK_WIDGET (self->location_entry));
+  gtk_editable_select_region (GTK_EDITABLE (self->location_entry), 0, -1);
 }
 
 static void
@@ -1510,7 +1443,6 @@ act_close (GSimpleAction *action, GVariant *parameter, gpointer user_data)
   g_clear_object (&self->undo_archive);
   gtk_toggle_button_set_active (self->search_button, FALSE);
   fr_window_reset_navigation (self);
-  show_path_buttons (self);
   fr_window_refresh_pathbar (self);
   fr_window_refresh_title (self);
   fr_window_refresh_actions (self);
@@ -1549,20 +1481,16 @@ act_about (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 
   (void) action; (void) parameter;
   dialog = ADW_ABOUT_DIALOG (adw_about_dialog_new ());
-  adw_about_dialog_set_application_name (dialog, _("File Roller"));
+  adw_about_dialog_set_application_name (dialog, _("Archimedes"));
   adw_about_dialog_set_application_icon (dialog, ICON_NAME);
   adw_about_dialog_set_version (dialog, VERSION);
-  adw_about_dialog_set_developer_name (dialog, _("The GNOME Project"));
+  adw_about_dialog_set_developer_name (dialog, _("The GNOME-PLUS Project"));
   adw_about_dialog_set_copyright (dialog,
-                                  _("Copyright © the File Roller authors"));
+                                  _("Copyright © the Archimedes authors"));
   adw_about_dialog_set_comments (dialog,
                                  _("Create and modify archives.\n"
-                                   "GTK 4 / libadwaita port of File Roller."));
+                                   "Archimedes is part of the GNOME-PLUS suite."));
   adw_about_dialog_set_license_type (dialog, GTK_LICENSE_GPL_2_0);
-  adw_about_dialog_set_website (dialog,
-                                "https://gitlab.gnome.org/GNOME/file-roller");
-  adw_about_dialog_set_issue_url (dialog,
-                                  "https://gitlab.gnome.org/GNOME/file-roller/-/issues");
   adw_dialog_present (ADW_DIALOG (dialog), GTK_WIDGET (user_data));
 }
 
@@ -1644,32 +1572,10 @@ append_radio_item (GMenu       *menu,
 }
 
 static GMenu *
-build_primary_menu (void)
+build_sort_menu_model (void)
 {
-  GMenu *menu = g_menu_new ();
+  GMenu *sort_menu = g_menu_new ();
   GMenu *section;
-  GMenu *sort_menu;
-  GMenuItem *sort_item;
-
-  /* File */
-  section = g_menu_new ();
-  g_menu_append_item (section, menu_item (_("New Archive"), "win.new"));
-  g_menu_append_item (section, menu_item (_("Open…"), "win.open"));
-  g_menu_append_item (section, menu_item (_("Save Archive As…"), "win.save-as"));
-  g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
-  g_object_unref (section);
-
-  /* Edit / archive operations */
-  section = g_menu_new ();
-  g_menu_append_item (section, menu_item (_("Add Files…"), "win.add-files"));
-  g_menu_append_item (section, menu_item (_("Extract…"), "win.extract"));
-  g_menu_append_item (section, menu_item (_("Test Integrity"), "win.test"));
-  g_menu_append_item (section, menu_item (_("Properties"), "win.properties"));
-  g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
-  g_object_unref (section);
-
-  /* Sort submenu */
-  sort_menu = g_menu_new ();
 
   section = g_menu_new ();
   append_radio_item (section, _("Name"), "win.sort-by",
@@ -1691,19 +1597,51 @@ build_primary_menu (void)
   g_menu_append_section (sort_menu, NULL, G_MENU_MODEL (section));
   g_object_unref (section);
 
-  sort_item = g_menu_item_new_submenu (_("Sort By"), G_MENU_MODEL (sort_menu));
+  return sort_menu;
+}
+
+static GMenu *
+build_primary_menu (void)
+{
+  GMenu *menu = g_menu_new ();
+  GMenu *section;
+
+  /* File */
   section = g_menu_new ();
-  g_menu_append_item (section, sort_item);
-  g_object_unref (sort_item);
-  g_object_unref (sort_menu);
+  g_menu_append_item (section, menu_item (_("New Archive"), "win.new"));
+  g_menu_append_item (section, menu_item (_("Open…"), "win.open"));
+  g_menu_append_item (section, menu_item (_("Save Archive As…"), "win.save-as"));
   g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
   g_object_unref (section);
+
+  /* Edit / archive operations */
+  section = g_menu_new ();
+  g_menu_append_item (section, menu_item (_("Add Files…"), "win.add-files"));
+  g_menu_append_item (section, menu_item (_("Extract…"), "win.extract"));
+  g_menu_append_item (section, menu_item (_("Test Integrity"), "win.test"));
+  g_menu_append_item (section, menu_item (_("Properties"), "win.properties"));
+  g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
+  g_object_unref (section);
+
+  /* Sort submenu */
+  {
+    GMenu *sort_menu = build_sort_menu_model ();
+    GMenuItem *sort_item = g_menu_item_new_submenu (
+                             _("Sort By"), G_MENU_MODEL (sort_menu));
+
+    section = g_menu_new ();
+    g_menu_append_item (section, sort_item);
+    g_object_unref (sort_item);
+    g_object_unref (sort_menu);
+    g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
+    g_object_unref (section);
+  }
 
   /* Application */
   section = g_menu_new ();
   g_menu_append_item (section, menu_item (_("Preferences"), "win.preferences"));
   g_menu_append_item (section, menu_item (_("Keyboard Shortcuts"), "win.shortcuts"));
-  g_menu_append_item (section, menu_item (_("About File Roller"), "win.about"));
+  g_menu_append_item (section, menu_item (_("About Archimedes"), "win.about"));
   g_menu_append_item (section, menu_item (_("Quit"), "app.quit"));
   g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
   g_object_unref (section);
@@ -1747,8 +1685,10 @@ narrow_breakpoint_apply (AdwBreakpoint *breakpoint,
                          gpointer       user_data)
 {
   (void) breakpoint;
-  gtk_widget_set_visible (GTK_WIDGET (FR_WINDOW (user_data)->extract_label),
-                          FALSE);
+  adw_navigation_split_view_set_collapsed (
+    FR_WINDOW (user_data)->split_view, TRUE);
+  adw_navigation_split_view_set_show_content (
+    FR_WINDOW (user_data)->split_view, TRUE);
 }
 
 static void
@@ -1756,8 +1696,8 @@ narrow_breakpoint_unapply (AdwBreakpoint *breakpoint,
                            gpointer       user_data)
 {
   (void) breakpoint;
-  gtk_widget_set_visible (GTK_WIDGET (FR_WINDOW (user_data)->extract_label),
-                          TRUE);
+  adw_navigation_split_view_set_collapsed (
+    FR_WINDOW (user_data)->split_view, FALSE);
 }
 
 static GtkWidget *
@@ -1774,9 +1714,45 @@ icon_button (const gchar *icon_name,
 }
 
 static void
+sidebar_action_activated (GtkButton *button, gpointer user_data)
+{
+  (void) button;
+  /* In collapsed (narrow) mode the sidebar is a separate page:
+   * jump back to the content after any sidebar action. */
+  adw_navigation_split_view_set_show_content (
+    FR_WINDOW (user_data)->split_view, TRUE);
+}
+
+static GtkWidget *
+action_tile (const gchar *icon_name,
+             const gchar *label,
+             const gchar *action_name,
+             FrWindow    *window)
+{
+  GtkButton *button = GTK_BUTTON (gtk_button_new ());
+  GtkBox *box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 8));
+  GtkWidget *image = gtk_image_new_from_icon_name (icon_name);
+  GtkWidget *label_widget = gtk_label_new (label);
+
+  gtk_image_set_pixel_size (GTK_IMAGE (image), 32);
+  gtk_widget_set_halign (image, GTK_ALIGN_CENTER);
+  gtk_widget_set_halign (label_widget, GTK_ALIGN_CENTER);
+  gtk_box_append (box, image);
+  gtk_box_append (box, label_widget);
+  gtk_button_set_child (button, GTK_WIDGET (box));
+  gtk_widget_add_css_class (GTK_WIDGET (button), "action-tile");
+  if (action_name != NULL)
+    g_object_set (button, "action-name", action_name, NULL);
+  g_signal_connect (button, "clicked",
+                    G_CALLBACK (sidebar_action_activated), window);
+  return GTK_WIDGET (button);
+}
+
+static void
 build_ui (FrWindow *self)
 {
   AdwToolbarView *toolbar;
+  AdwToolbarView *sidebar_toolbar;
   AdwHeaderBar *header;
   GtkBox *root;
   GtkBox *bottom_bar, *selection_box, *progress_box;
@@ -1787,58 +1763,179 @@ build_ui (FrWindow *self)
 
   toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
 
-  /* Header bar ----------------------------------------------------- */
+  /* Sidebar -------------------------------------------------------- */
+  sidebar_toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
+  {
+    AdwHeaderBar *sidebar_header;
+    GtkBox *sidebar_box;
+    GtkGrid *actions_grid;
+    GtkWidget *scroller;
+    GtkWidget *heading;
+    GtkMenuButton *menu_button;
+
+    sidebar_header = ADW_HEADER_BAR (adw_header_bar_new ());
+    adw_header_bar_set_show_start_title_buttons (sidebar_header, FALSE);
+    adw_header_bar_set_show_end_title_buttons (sidebar_header, FALSE);
+    adw_header_bar_set_show_back_button (sidebar_header, FALSE);
+    self->title_widget = ADW_WINDOW_TITLE (
+                           adw_window_title_new (_("Archimedes"), NULL));
+    adw_header_bar_set_title_widget (sidebar_header,
+                                     GTK_WIDGET (self->title_widget));
+
+    self->search_button = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
+    gtk_button_set_icon_name (GTK_BUTTON (self->search_button),
+                              "system-search-symbolic");
+    gtk_widget_set_tooltip_text (GTK_WIDGET (self->search_button),
+                                 _("Find (Ctrl+F)"));
+    g_signal_connect (self->search_button, "toggled",
+                      G_CALLBACK (search_toggled), self);
+    adw_header_bar_pack_start (sidebar_header,
+                               GTK_WIDGET (self->search_button));
+
+    menu_button = GTK_MENU_BUTTON (gtk_menu_button_new ());
+    gtk_menu_button_set_icon_name (menu_button, "open-menu-symbolic");
+    gtk_menu_button_set_menu_model (menu_button,
+                                    G_MENU_MODEL (build_primary_menu ()));
+    gtk_widget_set_tooltip_text (GTK_WIDGET (menu_button),
+                                 _("Main Menu"));
+    adw_header_bar_pack_end (sidebar_header, GTK_WIDGET (menu_button));
+
+    adw_toolbar_view_add_top_bar (sidebar_toolbar,
+                                  GTK_WIDGET (sidebar_header));
+
+    sidebar_box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 12));
+    gtk_widget_set_margin_start (GTK_WIDGET (sidebar_box), 12);
+    gtk_widget_set_margin_end (GTK_WIDGET (sidebar_box), 12);
+    gtk_widget_set_margin_top (GTK_WIDGET (sidebar_box), 12);
+    gtk_widget_set_margin_bottom (GTK_WIDGET (sidebar_box), 12);
+
+    heading = gtk_label_new (_("Actions"));
+    gtk_widget_add_css_class (heading, "title-4");
+    gtk_label_set_xalign (GTK_LABEL (heading), 0.0);
+    gtk_box_append (sidebar_box, heading);
+
+    actions_grid = GTK_GRID (gtk_grid_new ());
+    gtk_grid_set_column_spacing (actions_grid, 8);
+    gtk_grid_set_row_spacing (actions_grid, 8);
+    gtk_grid_set_column_homogeneous (actions_grid, TRUE);
+    gtk_grid_attach (actions_grid,
+                     action_tile ("list-add-symbolic", _("Open"),
+                                  "win.open", self),
+                     0, 0, 1, 1);
+    gtk_grid_attach (actions_grid,
+                     action_tile ("go-down-symbolic", _("Extract"),
+                                  "win.extract", self),
+                     1, 0, 1, 1);
+    gtk_grid_attach (actions_grid,
+                     action_tile ("user-trash-symbolic", _("Delete"),
+                                  "win.delete", self),
+                     0, 1, 1, 1);
+    gtk_grid_attach (actions_grid,
+                     action_tile ("document-save-as-symbolic", _("Archive"),
+                                  "win.save-as", self),
+                     1, 1, 1, 1);
+    gtk_box_append (sidebar_box, GTK_WIDGET (actions_grid));
+
+    gtk_box_append (sidebar_box,
+                    gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
+
+    heading = gtk_label_new (_("Commentary archive"));
+    gtk_widget_add_css_class (heading, "title-4");
+    gtk_label_set_xalign (GTK_LABEL (heading), 0.0);
+    gtk_box_append (sidebar_box, heading);
+
+    self->comment_label = GTK_LABEL (
+                            gtk_label_new (_("No archive opened")));
+    gtk_widget_add_css_class (GTK_WIDGET (self->comment_label),
+                              "dim-label");
+    gtk_label_set_xalign (self->comment_label, 0.0);
+    gtk_label_set_wrap (self->comment_label, TRUE);
+    gtk_box_append (sidebar_box, GTK_WIDGET (self->comment_label));
+
+    scroller = gtk_scrolled_window_new ();
+    gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller),
+                                    GTK_POLICY_AUTOMATIC,
+                                    GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroller),
+                                   GTK_WIDGET (sidebar_box));
+    adw_toolbar_view_set_content (sidebar_toolbar, scroller);
+  }
+
+  /* Content header bar --------------------------------------------- */
   header = ADW_HEADER_BAR (adw_header_bar_new ());
-  self->title_widget = ADW_WINDOW_TITLE (adw_window_title_new (_("File Roller"),
-                                                               _("Archive Manager")));
-  adw_header_bar_set_title_widget (header, GTK_WIDGET (self->title_widget));
 
   self->back_button = GTK_BUTTON (icon_button ("go-previous-symbolic",
                                                "win.back", _("Back")));
   self->forward_button = GTK_BUTTON (icon_button ("go-next-symbolic",
-                                                  "win.forward", _("Forward")));
+                                                  "win.forward",
+                                                  _("Forward")));
   adw_header_bar_pack_start (header, GTK_WIDGET (self->back_button));
   adw_header_bar_pack_start (header, GTK_WIDGET (self->forward_button));
 
-  self->menu_button = GTK_MENU_BUTTON (gtk_menu_button_new ());
-  gtk_menu_button_set_icon_name (self->menu_button, "open-menu-symbolic");
-  gtk_menu_button_set_menu_model (self->menu_button,
-                                  G_MENU_MODEL (build_primary_menu ()));
-  gtk_widget_set_tooltip_text (GTK_WIDGET (self->menu_button),
-                               _("Main Menu"));
-
-  self->search_button = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
-  gtk_button_set_icon_name (GTK_BUTTON (self->search_button),
-                            "system-search-symbolic");
-  gtk_widget_set_tooltip_text (GTK_WIDGET (self->search_button),
-                               _("Find (Ctrl+F)"));
-  g_signal_connect (self->search_button, "toggled",
-                    G_CALLBACK (search_toggled), self);
-
-  self->extract_button = GTK_BUTTON (gtk_button_new ());
-  g_object_set (self->extract_button, "action-name", "win.extract", NULL);
-  gtk_widget_add_css_class (GTK_WIDGET (self->extract_button),
-                            "suggested-action");
-  gtk_widget_set_tooltip_text (GTK_WIDGET (self->extract_button),
-                               _("Extract (Ctrl+E)"));
+  /* Location field with its menu button, used as the header title */
   {
-    GtkBox *content = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6));
-    GtkWidget *image = gtk_image_new_from_icon_name ("go-down-symbolic");
-    self->extract_label = GTK_LABEL (gtk_label_new (_("Extract")));
-    gtk_box_append (content, image);
-    gtk_box_append (content, GTK_WIDGET (self->extract_label));
-    gtk_button_set_child (self->extract_button, GTK_WIDGET (content));
+    GtkBox *path_box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0));
+    GtkMenuButton *path_menu;
+    GMenu *menu;
+    GMenu *section;
+    GtkEventController *key_controller;
+
+    gtk_widget_add_css_class (GTK_WIDGET (path_box), "linked");
+    gtk_widget_set_hexpand (GTK_WIDGET (path_box), TRUE);
+
+    self->location_entry = GTK_ENTRY (gtk_entry_new ());
+    gtk_entry_set_placeholder_text (self->location_entry,
+                                    _("Folder path inside the archive…"));
+    gtk_widget_set_hexpand (GTK_WIDGET (self->location_entry), TRUE);
+    g_signal_connect (self->location_entry, "activate",
+                      G_CALLBACK (location_activated), self);
+
+    key_controller = gtk_event_controller_key_new ();
+    g_signal_connect (key_controller, "key-pressed",
+                      G_CALLBACK (location_key_pressed), self);
+    gtk_widget_add_controller (GTK_WIDGET (self->location_entry),
+                               GTK_EVENT_CONTROLLER (key_controller));
+    gtk_box_append (path_box, GTK_WIDGET (self->location_entry));
+
+    path_menu = GTK_MENU_BUTTON (gtk_menu_button_new ());
+    gtk_menu_button_set_icon_name (path_menu, "view-more-symbolic");
+    gtk_widget_set_tooltip_text (GTK_WIDGET (path_menu),
+                                 _("Folder options"));
+
+    menu = g_menu_new ();
+    section = g_menu_new ();
+    g_menu_append_item (section, menu_item (_("Up one level"), "win.up"));
+    g_menu_append_item (section,
+                        menu_item (_("Select All"), "win.select-all"));
+    g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
+    g_object_unref (section);
+    section = g_menu_new ();
+    g_menu_append_item (section, menu_item (_("Properties"),
+                                            "win.properties"));
+    g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
+    g_object_unref (section);
+    gtk_menu_button_set_menu_model (path_menu, G_MENU_MODEL (menu));
+    g_object_unref (menu);
+    gtk_box_append (path_box, GTK_WIDGET (path_menu));
+
+    adw_header_bar_set_title_widget (header, GTK_WIDGET (path_box));
   }
 
-  self->add_button = GTK_BUTTON (icon_button ("list-add-symbolic",
+  self->add_button = GTK_BUTTON (icon_button ("folder-open-symbolic",
                                               "win.add-files",
                                               _("Add Files…")));
 
-  /* pack_end inserts towards the centre: pack in reverse order so
-   * the visual order is [Add] [Extract] [Search] [Menu]. */
-  adw_header_bar_pack_end (header, GTK_WIDGET (self->menu_button));
-  adw_header_bar_pack_end (header, GTK_WIDGET (self->search_button));
-  adw_header_bar_pack_end (header, GTK_WIDGET (self->extract_button));
+  {
+    GtkMenuButton *sort_button = GTK_MENU_BUTTON (gtk_menu_button_new ());
+
+    gtk_menu_button_set_icon_name (sort_button, "view-grid-symbolic");
+    gtk_menu_button_set_menu_model (sort_button,
+                                    G_MENU_MODEL (build_sort_menu_model ()));
+    gtk_widget_set_tooltip_text (GTK_WIDGET (sort_button), _("Sort By"));
+    /* pack_end works towards the centre: pack sort first so the
+     * visual order is [folder] [grid] [window controls]. */
+    adw_header_bar_pack_end (header, GTK_WIDGET (sort_button));
+  }
   adw_header_bar_pack_end (header, GTK_WIDGET (self->add_button));
 
   adw_toolbar_view_add_top_bar (toolbar, GTK_WIDGET (header));
@@ -1860,48 +1957,6 @@ build_ui (FrWindow *self)
                     G_CALLBACK (search_stop), self);
   gtk_box_append (root, GTK_WIDGET (self->search_bar));
 
-  /* Path bar */
-  {
-    GtkBox *buttons_row = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6));
-    GtkWidget *up_button;
-    GtkEventController *key_controller;
-
-    gtk_widget_set_margin_start (GTK_WIDGET (buttons_row), 12);
-    gtk_widget_set_margin_end (GTK_WIDGET (buttons_row), 12);
-    gtk_widget_set_margin_top (GTK_WIDGET (buttons_row), 6);
-    gtk_widget_set_margin_bottom (GTK_WIDGET (buttons_row), 6);
-
-    up_button = icon_button ("go-up-symbolic", "win.up", _("Up one level"));
-    gtk_box_append (buttons_row, up_button);
-
-    self->path_buttons_box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2));
-    gtk_widget_add_css_class (GTK_WIDGET (self->path_buttons_box), "pathbar");
-    gtk_widget_set_hexpand (GTK_WIDGET (self->path_buttons_box), TRUE);
-    gtk_box_append (buttons_row, GTK_WIDGET (self->path_buttons_box));
-
-    self->location_entry = GTK_ENTRY (gtk_entry_new ());
-    gtk_entry_set_placeholder_text (self->location_entry,
-                                    _("Folder path inside the archive…"));
-    gtk_widget_set_margin_start (GTK_WIDGET (self->location_entry), 12);
-    gtk_widget_set_margin_end (GTK_WIDGET (self->location_entry), 12);
-    gtk_widget_set_margin_top (GTK_WIDGET (self->location_entry), 6);
-    gtk_widget_set_margin_bottom (GTK_WIDGET (self->location_entry), 6);
-    g_signal_connect (self->location_entry, "activate",
-                      G_CALLBACK (location_activated), self);
-
-    key_controller = gtk_event_controller_key_new ();
-    g_signal_connect (key_controller, "key-pressed",
-                      G_CALLBACK (location_key_pressed), self);
-    gtk_widget_add_controller (GTK_WIDGET (self->location_entry),
-                               GTK_EVENT_CONTROLLER (key_controller));
-
-    self->path_stack = GTK_STACK (gtk_stack_new ());
-    gtk_stack_add_named (self->path_stack, GTK_WIDGET (buttons_row), "buttons");
-    gtk_stack_add_named (self->path_stack,
-                         GTK_WIDGET (self->location_entry), "location");
-    gtk_stack_set_visible_child_name (self->path_stack, "buttons");
-    gtk_box_append (root, GTK_WIDGET (self->path_stack));
-  }
 
   /* Models: store -> sort -> filter -> selection -> list view */
   self->custom_sorter = gtk_custom_sorter_new (sort_func, self, NULL);
@@ -2022,6 +2077,15 @@ build_ui (FrWindow *self)
     gtk_stack_add_named (stack, GTK_WIDGET (page), "empty");
   }
 
+  /* Empty archive page */
+  {
+    AdwStatusPage *page = ADW_STATUS_PAGE (adw_status_page_new ());
+
+    adw_status_page_set_icon_name (page, "document-save-as-symbolic");
+    adw_status_page_set_title (page, _("Archive is empty"));
+    gtk_stack_add_named (stack, GTK_WIDGET (page), "empty-archive");
+  }
+
   /* No results page */
   {
     AdwStatusPage *page = ADW_STATUS_PAGE (adw_status_page_new ());
@@ -2089,13 +2153,25 @@ build_ui (FrWindow *self)
   gtk_box_append (bottom_bar, GTK_WIDGET (self->bottom_stack));
   adw_toolbar_view_add_bottom_bar (toolbar, GTK_WIDGET (bottom_bar));
 
-  /* Responsive wrapper: hide the Extract label on narrow windows */
+  /* Sidebar + content in a navigation split view */
+  self->split_view = ADW_NAVIGATION_SPLIT_VIEW (
+                       adw_navigation_split_view_new ());
+  adw_navigation_split_view_set_min_sidebar_width (self->split_view, 220);
+  adw_navigation_split_view_set_max_sidebar_width (self->split_view, 300);
+  adw_navigation_split_view_set_sidebar (
+    self->split_view,
+    adw_navigation_page_new (GTK_WIDGET (sidebar_toolbar), _("Archimedes")));
+  adw_navigation_split_view_set_content (
+    self->split_view,
+    adw_navigation_page_new (GTK_WIDGET (toolbar), _("Archive")));
+
+  /* Responsive wrapper: collapse the sidebar on narrow windows */
   bin = ADW_BREAKPOINT_BIN (adw_breakpoint_bin_new ());
   gtk_widget_set_size_request (GTK_WIDGET (bin), 320, 240);
-  adw_breakpoint_bin_set_child (bin, GTK_WIDGET (toolbar));
+  adw_breakpoint_bin_set_child (bin, GTK_WIDGET (self->split_view));
 
   breakpoint = adw_breakpoint_new (
-                 adw_breakpoint_condition_parse ("max-width: 600px"));
+                 adw_breakpoint_condition_parse ("max-width: 720px"));
   g_signal_connect (breakpoint, "apply",
                     G_CALLBACK (narrow_breakpoint_apply), self);
   g_signal_connect (breakpoint, "unapply",
@@ -2211,7 +2287,7 @@ fr_window_init (FrWindow *self)
   self->settings = g_settings_new (APP_ID);
   self->archive = fr_archive_new ();
 
-  gtk_window_set_title (GTK_WINDOW (self), _("File Roller"));
+  gtk_window_set_title (GTK_WINDOW (self), _("Archimedes"));
   gtk_window_set_default_size (GTK_WINDOW (self),
                                g_settings_get_int (self->settings, "window-width"),
                                g_settings_get_int (self->settings, "window-height"));

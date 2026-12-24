@@ -16,7 +16,7 @@
  * per-window GtkAccelGroup plumbing.
  *
  * Command line:
- *   file-roller-gtk4 [--new] [ARCHIVE…]
+ *   archimedes [--new] [ARCHIVE…]
  * `--new` opens the "New Archive" save dialog in a fresh window.
  */
 
@@ -201,7 +201,7 @@ fr_application_startup (GApplication *application)
 
   provider = gtk_css_provider_new ();
   gtk_css_provider_load_from_resource (
-    provider, "/org/gnome/FileRoller4/style.css");
+    provider, "/org/gnome/Archimedes/style.css");
   gtk_style_context_add_provider_for_display (
     gdk_display_get_default (),
     GTK_STYLE_PROVIDER (provider),

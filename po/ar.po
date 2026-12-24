@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: file-roller-gtk4 1.0.0\n"
+"Project-Id-Version: archimedes 1.0.0\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/file-roller/-/issues\n"
 "POT-Creation-Date: 2026-12-24 06:04+0000\n"
 "PO-Revision-Date: 2026-12-24 06:04+0000\n"
@@ -13,408 +13,421 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5);\n"
 
-msgid "Create a new archive"
-msgstr "إنشاء أرشيف جديد"
-
-msgid "ZIP archive (.zip)"
-msgstr "أرشيف ZIP (.zip)"
-
-msgid "7z archive (.7z)"
-msgstr "أرشيف 7z (.7z)"
-
-msgid "Tar archive (.tar)"
-msgstr "أرشيف Tar (.tar)"
-
-msgid "Tar with gzip (.tar.gz)"
-msgstr "أرشيف Tar مع gzip (.tar.gz)"
-
-msgid "Tar with xz (.tar.xz)"
-msgstr "أرشيف Tar مع xz (.tar.xz)"
-
-msgid "Tar with bzip2 (.tar.bz2)"
-msgstr "أرشيف Tar مع bzip2 (.tar.bz2)"
-
-msgid "Tar with zstd (.tar.zst)"
-msgstr "أرشيف Tar مع zstd (.tar.zst)"
-
-msgid "Tar with lz4 (.tar.lz4)"
-msgstr "أرشيف Tar مع lz4 (.tar.lz4)"
-
-msgid "Operation cancelled"
-msgstr "تم إلغاء العملية"
-
-msgid "Could not open the archive"
-msgstr "تعذر فتح الأرشيف"
-
-msgid "The archive is damaged"
-msgstr "الأرشيف تالف"
-
-msgid "This archive format can only be read"
-msgstr "تنسيق الأرشيف هذا للقراءة فقط"
-
-msgid "Could not create the archive"
-msgstr "تعذر إنشاء الأرشيف"
-
-#, c-format
-msgid "Could not create link “%s”"
-msgstr "تعذر إنشاء الرابط «%s»"
-
-#, c-format
-msgid "Could not write “%s”: %s"
-msgstr "تعذر كتابة «%s»: %s"
-
-msgid "Error while extracting the archive"
-msgstr "حدث خطأ أثناء استخراج الأرشيف"
-
-msgid "Could not write the archive"
-msgstr "تعذر كتابة الأرشيف"
-
-msgid "This archive format cannot be modified"
-msgstr "لا يمكن تعديل تنسيق الأرشيف هذا"
-
-#, c-format
-msgid "Could not create a temporary file: %s"
-msgstr "تعذر إنشاء ملف مؤقت: %s"
-
-msgid "Error while reading the archive"
-msgstr "حدث خطأ أثناء قراءة الأرشيف"
-
-#, c-format
-msgid "Could not replace the archive: %s"
-msgstr "تعذر استبدال الأرشيف: %s"
-
-msgid "A password is needed to test this archive"
-msgstr "مطلوب كلمة مرور لاختبار هذا الأرشيف"
-
-msgid "Select Destination Folder"
-msgstr "اختيار مجلد الوجهة"
-
-msgid "_Select"
-msgstr "_اختيار"
-
-msgid "Choose a destination folder"
-msgstr "اختر مجلد الوجهة"
-
-msgid "Ask for each file"
-msgstr "السؤال عن كل ملف"
-
-msgid "Overwrite"
-msgstr "استبدال"
-
-msgid "Rename"
-msgstr "إعادة تسمية"
-
-msgid "Skip"
-msgstr "تخطي"
-
-msgid "Extract Archive"
-msgstr "استخراج الأرشيف"
-
-msgid "Destination Folder"
-msgstr "مجلد الوجهة"
-
-msgid "Extract to"
-msgstr "استخراج إلى"
-
-msgid "_Select…"
-msgstr "_اختيار…"
-
-msgid "Files"
-msgstr "الملفات"
-
-msgid "All Files"
-msgstr "كل الملفات"
-
-msgid "Selected Files Only"
-msgstr "الملفات المحددة فقط"
-
-msgid "Options"
-msgstr "الخيارات"
-
-msgid "Keep Folder Structure"
-msgstr "الحفاظ على بنية المجلدات"
-
-msgid "When a File Already Exists"
-msgstr "عند وجود ملف بالفعل"
-
-msgid "Encryption"
-msgstr "التشفير"
-
-msgid "Password"
-msgstr "كلمة المرور"
-
-msgid "_Cancel"
-msgstr "_إلغاء"
-
-msgid "_Extract"
-msgstr "_استخراج"
-
-msgid "Please enter a password"
-msgstr "يرجى إدخال كلمة مرور"
-
-msgid "The passwords do not match"
-msgstr "كلمتا المرور غير متطابقتين"
-
-msgid "Archive Options"
-msgstr "خيارات الأرشيف"
-
-msgid "Archive"
-msgstr "الأرشيف"
-
-msgid "Format"
-msgstr "التنسيق"
-
-msgid "Compression Level"
-msgstr "مستوى الضغط"
-
-msgid "Password Protect"
-msgstr "الحماية بكلمة مرور"
-
-msgid "Confirm Password"
-msgstr "تأكيد كلمة المرور"
-
-msgid "_Create"
-msgstr "_إنشاء"
-
-msgid "Password Required"
-msgstr "كلمة المرور مطلوبة"
-
-#, c-format
-msgid "Enter the password for the archive “%s”:"
-msgstr "أدخل كلمة مرور الأرشيف «%s»:"
-
-msgid "Enter the archive password:"
-msgstr "أدخل كلمة مرور الأرشيف:"
-
-msgid "_Unlock"
-msgstr "_فتح القفل"
-
-msgid "A file with the same name already exists"
-msgstr "يوجد ملف بنفس الاسم بالفعل"
-
-msgid "_Skip"
-msgstr "_تخطي"
-
-msgid "Skip _All"
-msgstr "تخطي _الكل"
-
-msgid "_Rename"
-msgstr "_إعادة تسمية"
-
-msgid "Rename _All"
-msgstr "إعادة تسمية _الكل"
-
-msgid "_Overwrite"
-msgstr "_استبدال"
-
-msgid "Overwrite _All"
-msgstr "استبدال _الكل"
-
-msgid "_Close"
-msgstr "_إغلاق"
-
-msgid "Error"
-msgstr "خطأ"
-
-msgid "Information"
-msgstr "معلومات"
-
-msgid "Properties"
-msgstr "الخصائص"
-
-msgid "Name"
-msgstr "الاسم"
-
-msgid "Location"
-msgstr "الموقع"
-
-msgid "Size on Disk"
-msgstr "الحجم على القرص"
-
-msgid "Encrypted"
-msgstr "مشفر"
-
-msgid "Yes"
-msgstr "نعم"
-
-msgid "No"
-msgstr "لا"
-
-msgid "Writable"
-msgstr "قابل للكتابة"
-
-msgid "Contents"
-msgstr "المحتوى"
-
-msgid "Files and Folders"
-msgstr "الملفات والمجلدات"
-
-msgid "Uncompressed Size"
-msgstr "الحجم غير المضغوط"
-
-#, c-format
-msgid "%.0f%% of the original size"
-msgstr "%.0f%% من الحجم الأصلي"
-
-msgid "—"
-msgstr "—"
-
-msgid "Compressed Size"
-msgstr "الحجم المضغوط"
-
-msgid "Size"
-msgstr "الحجم"
-
-msgid "Modified"
-msgstr "آخر تعديل"
-
-msgid "Path"
-msgstr "المسار"
-
-msgid "Ascending"
-msgstr "تصاعدي"
-
-msgid "Descending"
-msgstr "تنازلي"
-
-msgid "Preferences"
-msgstr "التفضيلات"
-
-msgid "Creating Archives"
-msgstr "إنشاء الأرشيفات"
-
-msgid "Default Format"
-msgstr "التنسيق الافتراضي"
-
-msgid "Extracting Archives"
-msgstr "استخراج الأرشيفات"
-
-msgid "Viewing"
-msgstr "العرض"
-
-msgid "Sort By"
-msgstr "الفرز حسب"
-
-msgid "Sort Order"
-msgstr "ترتيب الفرز"
-
-msgid "Add Opened Archives to Recent Files"
-msgstr "إضافة الأرشيفات المفتوحة إلى الملفات الحديثة"
-
-msgid "Ask Before Deleting Files"
-msgstr "السؤال قبل حذف الملفات"
-
-msgid "Keyboard Shortcuts"
-msgstr "اختصارات لوحة المفاتيح"
-
+#: data/org.gnome.Archimedes.desktop.in:3 src/fr-window.c:778
+#: src/fr-window.c:1484 src/fr-window.c:1781 src/fr-window.c:2163
+#: src/fr-window.c:2290
+msgid "Archimedes"
+msgstr "Archimedes"
+
+#: data/org.gnome.Archimedes.desktop.in:4
+msgid "Archive Manager"
+msgstr "مدير الأرشيفات"
+
+#: data/org.gnome.Archimedes.desktop.in:5
+msgid "Create and open archives"
+msgstr "إنشاء الأرشيفات وفتحها"
+
+#: data/org.gnome.Archimedes.desktop.in:10
+msgid "archive;zip;tar;compress;extract;backup;"
+msgstr "أرشيف;zip;tar;ضغط;استخراج;نسخ احتياطي;"
+
+#: data/org.gnome.Archimedes.desktop.in:20 src/fr-window.c:1611
+#: src/fr-window-ops.c:596 src/fr-dialogs.c:1148
 msgid "New Archive"
 msgstr "أرشيف جديد"
 
-msgid "Open Archive"
-msgstr "فتح أرشيف"
+#: src/fr-application.c:268
+msgid "Create a new archive"
+msgstr "إنشاء أرشيف جديد"
 
-msgid "Save Archive As"
-msgstr "حفظ الأرشيف باسم"
+#: src/fr-window.c:340
+msgid "Open Folder"
+msgstr "فتح المجلد"
 
-msgid "Close Archive"
-msgstr "إغلاق الأرشيف"
+#: src/fr-window.c:342 src/fr-window.c:1822
+msgid "Open"
+msgstr "فتح"
 
-msgid "Quit"
-msgstr "إنهاء"
+#: src/fr-window.c:343 src/fr-window.c:1620
+msgid "Extract…"
+msgstr "استخراج…"
 
-msgid "Extract"
-msgstr "استخراج"
+#: src/fr-window.c:348
+msgid "Copy"
+msgstr "نسخ"
 
-msgid "Add Files"
-msgstr "إضافة ملفات"
+#: src/fr-window.c:350
+msgid "Cut"
+msgstr "قص"
 
-msgid "Select All"
-msgstr "تحديد الكل"
+#: src/fr-window.c:358
+msgid "Rename…"
+msgstr "إعادة تسمية…"
 
-msgid "Find"
-msgstr "بحث"
-
-msgid "Stop Operation"
-msgstr "إيقاف العملية"
-
+#: src/fr-window.c:359 src/fr-window.c:1830 src/fr-dialogs.c:1159
 msgid "Delete"
 msgstr "حذف"
 
-msgid "archive"
-msgstr "أرشيف"
+#: src/fr-window.c:792 src/fr-window.c:1848
+msgid "No archive opened"
+msgstr "لم يتم فتح أي أرشيف"
 
-msgid "Archive formats"
-msgstr "تنسيقات الأرشيف"
+#: src/fr-window.c:796
+msgid "No comment"
+msgstr "لا تعليق"
 
-msgid "Archives"
-msgstr "الأرشيفات"
+#: src/fr-window.c:835
+#, c-format
+msgid "%u file selected · %s"
+msgid_plural "%u files selected · %s"
+msgstr[0] "تم تحديد %u ملف · %s"
+msgstr[1] "تم تحديد %u ملف واحد · %s"
+msgstr[2] "تم تحديد %u ملفين · %s"
+msgstr[3] "تم تحديد %u ملفات · %s"
+msgstr[4] "تم تحديد %u ملفًا · %s"
+msgstr[5] "تم تحديد %u ملف · %s"
 
+#: src/fr-window.c:843
+#, c-format
+msgid "%u file · %s"
+msgid_plural "%u files · %s"
+msgstr[0] "%u ملف · %s"
+msgstr[1] "%u ملف واحد · %s"
+msgstr[2] "%u ملفان · %s"
+msgstr[3] "%u ملفات · %s"
+msgstr[4] "%u ملفًا · %s"
+msgstr[5] "%u ملف · %s"
+
+#: src/fr-window.c:1053
+msgid "Folder not found"
+msgstr "لم يتم العثور على المجلد"
+
+#: src/fr-window.c:1231
+msgid "Could not reload the archive"
+msgstr "تعذر إعادة تحميل الأرشيف"
+
+#: src/fr-window.c:1243 src/fr-window-ops.c:349 src/fr-window-ops.c:416
 msgid "Loading…"
 msgstr "جارٍ التحميل…"
 
+#: src/fr-window.c:1286 src/fr-window.c:1834 src/fr-window.c:2166
+#: src/fr-dialogs.c:501 src/fr-dialogs.c:864 src/fr-dialogs.c:1031
+msgid "Archive"
+msgstr "الأرشيف"
+
+#: src/fr-window.c:1487
+msgid "The GNOME-PLUS Project"
+msgstr "مشروع GNOME-PLUS"
+
+#: src/fr-window.c:1489
+msgid "Copyright © the Archimedes authors"
+msgstr "© مؤلفو Archimedes"
+
+#: src/fr-window.c:1491
+msgid ""
+"Create and modify archives.\n"
+"Archimedes is part of the GNOME-PLUS suite."
+msgstr ""
+"إنشاء الأرشيفات وتعديلها.\n"
+"Archimedes جزء من حزمة GNOME-PLUS."
+
+#: src/fr-window.c:1581 src/fr-dialogs.c:873 src/fr-dialogs.c:1017
+msgid "Name"
+msgstr "الاسم"
+
+#: src/fr-window.c:1583 src/fr-dialogs.c:1017
+msgid "Size"
+msgstr "الحجم"
+
+#: src/fr-window.c:1585 src/fr-dialogs.c:1017
+msgid "Modified"
+msgstr "آخر تعديل"
+
+#: src/fr-window.c:1587 src/fr-dialogs.c:1017
+msgid "Path"
+msgstr "المسار"
+
+#: src/fr-window.c:1593 src/fr-dialogs.c:1023
+msgid "Ascending"
+msgstr "تصاعدي"
+
+#: src/fr-window.c:1595 src/fr-dialogs.c:1023
+msgid "Descending"
+msgstr "تنازلي"
+
+#: src/fr-window.c:1612
+msgid "Open…"
+msgstr "فتح…"
+
+#: src/fr-window.c:1613
+msgid "Save Archive As…"
+msgstr "حفظ الأرشيف باسم…"
+
+#: src/fr-window.c:1619 src/fr-window.c:1926
+msgid "Add Files…"
+msgstr "إضافة ملفات…"
+
+#: src/fr-window.c:1621
+msgid "Test Integrity"
+msgstr "التحقق من السلامة"
+
+#: src/fr-window.c:1622 src/fr-window.c:1913 src/fr-dialogs.c:851
+#: src/fr-dialogs.c:858 src/fr-dialogs.c:1160
+msgid "Properties"
+msgstr "الخصائص"
+
+#: src/fr-window.c:1630 src/fr-window.c:1934 src/fr-dialogs.c:1076
+msgid "Sort By"
+msgstr "الفرز حسب"
+
+#: src/fr-window.c:1642 src/fr-dialogs.c:1028 src/fr-dialogs.c:1161
+msgid "Preferences"
+msgstr "التفضيلات"
+
+#: src/fr-window.c:1643 src/fr-dialogs.c:1141 src/fr-dialogs.c:1162
+msgid "Keyboard Shortcuts"
+msgstr "اختصارات لوحة المفاتيح"
+
+#: src/fr-window.c:1644
+msgid "About Archimedes"
+msgstr "حول Archimedes"
+
+#: src/fr-window.c:1645 src/fr-dialogs.c:1152
+msgid "Quit"
+msgstr "إنهاء"
+
+#: src/fr-window.c:1789
+msgid "Find (Ctrl+F)"
+msgstr "بحث (Ctrl+F)"
+
+#: src/fr-window.c:1800
+msgid "Main Menu"
+msgstr "القائمة الرئيسية"
+
+#: src/fr-window.c:1812
+msgid "Actions"
+msgstr "الإجراءات"
+
+#: src/fr-window.c:1826 src/fr-dialogs.c:1153
+msgid "Extract"
+msgstr "استخراج"
+
+#: src/fr-window.c:1842
+msgid "Commentary archive"
+msgstr "تعليق الأرشيف"
+
+#: src/fr-window.c:1868
+msgid "Back"
+msgstr "رجوع"
+
+#: src/fr-window.c:1871
+msgid "Forward"
+msgstr "للأمام"
+
+#: src/fr-window.c:1888
+msgid "Folder path inside the archive…"
+msgstr "مسار المجلد داخل الأرشيف…"
+
+#: src/fr-window.c:1903
+msgid "Folder options"
+msgstr "خيارات المجلد"
+
+#: src/fr-window.c:1907
+msgid "Up one level"
+msgstr "مستوى أعلى"
+
+#: src/fr-window.c:1909 src/fr-dialogs.c:1155
+msgid "Select All"
+msgstr "تحديد الكل"
+
+#: src/fr-window.c:1950
+msgid "Search files…"
+msgstr "بحث في الملفات…"
+
+#: src/fr-window.c:2003
+msgid "No Archive Opened"
+msgstr "لم يتم فتح أي أرشيف"
+
+#: src/fr-window.c:2005
+msgid "Open an archive or create a new one to get started"
+msgstr "افتح أرشيفًا أو أنشئ أرشيفًا جديدًا للبدء"
+
+#: src/fr-window.c:2012
+msgid "_Open…"
+msgstr "_فتح…"
+
+#: src/fr-window.c:2017
+msgid "_New Archive"
+msgstr "_أرشيف جديد"
+
+#: src/fr-window.c:2026
+msgid "Recent Archives"
+msgstr "الأرشيفات الحديثة"
+
+#: src/fr-window.c:2063
+msgid "Loading archive…"
+msgstr "جارٍ تحميل الأرشيف…"
+
+#: src/fr-window.c:2075
+msgid "Empty Folder"
+msgstr "مجلد فارغ"
+
+#: src/fr-window.c:2076
+msgid "There are no files here"
+msgstr "لا توجد ملفات هنا"
+
+#: src/fr-window.c:2085
+msgid "Archive is empty"
+msgstr "الأرشيف فارغ"
+
+#: src/fr-window.c:2095
+msgid "No Results Found"
+msgstr "لم يتم العثور على نتائج"
+
+#: src/fr-window.c:2096
+msgid "No files match your search"
+msgstr "لا توجد ملفات مطابقة لبحثك"
+
+#: src/fr-window.c:2098
+msgid "Clear Search"
+msgstr "مسح البحث"
+
+#: src/fr-window.c:2146 src/fr-dialogs.c:1158
+msgid "Stop Operation"
+msgstr "إيقاف العملية"
+
+#: src/fr-window-ops.c:34
+msgid "archive"
+msgstr "أرشيف"
+
+#: src/fr-window-ops.c:208
+msgid "Archive formats"
+msgstr "تنسيقات الأرشيف"
+
+#: src/fr-window-ops.c:231
+msgid "Archives"
+msgstr "الأرشيفات"
+
+#: src/fr-window-ops.c:244 src/fr-dialogs.c:289
+msgid "All Files"
+msgstr "كل الملفات"
+
+#: src/fr-window-ops.c:391 src/fr-archive.c:325
+msgid "Could not open the archive"
+msgstr "تعذر فتح الأرشيف"
+
+#: src/fr-window-ops.c:455 src/fr-dialogs.c:1149
+msgid "Open Archive"
+msgstr "فتح أرشيف"
+
+#: src/fr-window-ops.c:456
 msgid "_Open"
 msgstr "_فتح"
 
+#: src/fr-window-ops.c:502 src/fr-archive.c:1091 src/fr-archive.c:1098
+msgid "Could not create the archive"
+msgstr "تعذر إنشاء الأرشيف"
+
+#: src/fr-window-ops.c:511
 msgid "New archive created"
 msgstr "تم إنشاء أرشيف جديد"
 
+#: src/fr-window-ops.c:543
 msgid "Creating…"
 msgstr "جارٍ الإنشاء…"
 
+#: src/fr-window-ops.c:574 src/fr-window-ops.c:597 src/fr-dialogs.c:581
+msgid "_Create"
+msgstr "_إنشاء"
+
+#: src/fr-window-ops.c:663 src/fr-window-ops.c:706 src/fr-window-ops.c:722
+#: src/fr-window-ops.c:762 src/fr-window-ops.c:786
 msgid "Could not save the archive"
 msgstr "تعذر حفظ الأرشيف"
 
+#: src/fr-window-ops.c:680
 msgid "Archive saved"
 msgstr "تم حفظ الأرشيف"
 
+#: src/fr-window-ops.c:680 src/fr-window-ops.c:1054
 msgid "Show in Files"
 msgstr "إظهار في الملفات"
 
+#: src/fr-window-ops.c:808
 msgid "Saving archive…"
 msgstr "جارٍ حفظ الأرشيف…"
 
+#: src/fr-window-ops.c:882 src/fr-window-ops.c:904
 msgid "_Save"
 msgstr "_حفظ"
 
+#: src/fr-window-ops.c:903 src/fr-dialogs.c:1150
+msgid "Save Archive As"
+msgstr "حفظ الأرشيف باسم"
+
+#: src/fr-window-ops.c:1054
 msgid "Files extracted"
 msgstr "تم استخراج الملفات"
 
+#: src/fr-window-ops.c:1079 src/fr-window-ops.c:1164
 msgid "Extraction failed"
 msgstr "فشل الاستخراج"
 
+#: src/fr-window-ops.c:1130
 msgid "No files were extracted"
 msgstr "لم يتم استخراج أي ملفات"
 
+#: src/fr-window-ops.c:1136
 msgid "Extracting…"
 msgstr "جارٍ الاستخراج…"
 
+#: src/fr-window-ops.c:1165
 msgid "Extracting to remote locations is not supported"
 msgstr "لا يدعم الاستخراج إلى مواقع بعيدة"
 
+#: src/fr-window-ops.c:1252
 msgid "Files added"
 msgstr "تمت إضافة الملفات"
 
+#: src/fr-window-ops.c:1258 src/fr-window-ops.c:1350
 msgid "Could not add files"
 msgstr "تعذر إضافة الملفات"
 
+#: src/fr-window-ops.c:1269
 msgid "Adding files…"
 msgstr "جارٍ إضافة الملفات…"
 
+#: src/fr-window-ops.c:1351 src/fr-window-ops.c:1548 src/fr-window-ops.c:1906
+#: src/fr-window-ops.c:2181 src/fr-archive.c:1081
+msgid "This archive format can only be read"
+msgstr "تنسيق الأرشيف هذا للقراءة فقط"
+
+#: src/fr-window-ops.c:1356 src/fr-dialogs.c:1154
+msgid "Add Files"
+msgstr "إضافة ملفات"
+
+#: src/fr-window-ops.c:1357
 msgid "_Add"
 msgstr "_إضافة"
 
+#: src/fr-window-ops.c:1397 src/fr-window-ops.c:1428 src/fr-window-ops.c:1469
+#: src/fr-window-ops.c:1547
 msgid "Could not delete files"
 msgstr "تعذر حذف الملفات"
 
+#: src/fr-window-ops.c:1410
 msgid "Files deleted"
 msgstr "تم حذف الملفات"
 
+#: src/fr-window-ops.c:1410
 msgid "Undo"
 msgstr "تراجع"
 
+#: src/fr-window-ops.c:1482
 msgid "Deleting…"
 msgstr "جارٍ الحذف…"
 
+#: src/fr-window-ops.c:1576
 #, c-format
 msgid "Are you sure you want to delete %u file from the archive?"
 msgid_plural ""
@@ -426,206 +439,419 @@ msgstr[3] "هل تريد بالتأكيد حذف %u ملفات من الأرشي
 msgstr[4] "هل تريد بالتأكيد حذف %u ملفًا من الأرشيف؟"
 msgstr[5] "هل تريد بالتأكيد حذف %u ملف من الأرشيف؟"
 
+#: src/fr-window-ops.c:1581
 msgid "Delete Files?"
 msgstr "حذف الملفات؟"
 
+#: src/fr-window-ops.c:1583 src/fr-window-ops.c:1943 src/fr-dialogs.c:344
+#: src/fr-dialogs.c:579 src/fr-dialogs.c:683
+msgid "_Cancel"
+msgstr "_إلغاء"
+
+#: src/fr-window-ops.c:1584
 msgid "_Delete"
 msgstr "_حذف"
 
+#: src/fr-window-ops.c:1617
 msgid "Could not restore the files"
 msgstr "تعذر استعادة الملفات"
 
+#: src/fr-window-ops.c:1627
 msgid "Files restored"
 msgstr "تمت استعادة الملفات"
 
+#: src/fr-window-ops.c:1649
 msgid "Restoring…"
 msgstr "جارٍ الاستعادة…"
 
+#: src/fr-window-ops.c:1689
 msgid "Renamed"
 msgstr "تمت إعادة التسمية"
 
+#: src/fr-window-ops.c:1695 src/fr-window-ops.c:1905
 msgid "Could not rename the file"
 msgstr "تعذر إعادة تسمية الملف"
 
+#: src/fr-window-ops.c:1706
 msgid "Renaming…"
 msgstr "جارٍ إعادة التسمية…"
 
+#: src/fr-window-ops.c:1775
 msgid "The name cannot be empty"
 msgstr "لا يمكن أن يكون الاسم فارغًا"
 
+#: src/fr-window-ops.c:1782
 msgid "The name cannot contain slashes"
 msgstr "لا يمكن أن يحتوي الاسم على «/»"
 
+#: src/fr-window-ops.c:1815
 msgid "A file with that name already exists in this folder"
 msgstr "يوجد ملف بهذا الاسم بالفعل في هذا المجلد"
 
+#: src/fr-window-ops.c:1923 src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Rename"
+msgstr "إعادة تسمية"
+
+#: src/fr-window-ops.c:1930
 msgid "New Name"
 msgstr "الاسم الجديد"
 
+#: src/fr-window-ops.c:1948 src/fr-dialogs.c:750
+msgid "_Rename"
+msgstr "_إعادة تسمية"
+
+#: src/fr-window-ops.c:2030 src/fr-window-ops.c:2101
 msgid "Could not copy files"
 msgstr "تعذر نسخ الملفات"
 
+#: src/fr-window-ops.c:2060
 msgid "Files copied"
 msgstr "تم نسخ الملفات"
 
+#: src/fr-window-ops.c:2122
 msgid "Copying…"
 msgstr "جارٍ النسخ…"
 
+#: src/fr-window-ops.c:2180
 msgid "Could not cut files"
 msgstr "تعذر قص الملفات"
 
+#: src/fr-window-ops.c:2218 src/fr-window-ops.c:2268
 msgid "Could not open the file"
 msgstr "تعذر فتح الملف"
 
+#: src/fr-window-ops.c:2346
 msgid "The archive is intact"
 msgstr "الأرشيف سليم"
 
+#: src/fr-window-ops.c:2349
 msgid "Archive test failed"
 msgstr "فشل اختبار الأرشيف"
 
+#: src/fr-window-ops.c:2362
 msgid "Testing archive…"
 msgstr "جارٍ اختبار الأرشيف…"
 
+#: src/fr-window-ops.c:2475
 msgid "Password required"
 msgstr "كلمة المرور مطلوبة"
 
-msgid "Open Folder"
-msgstr "فتح المجلد"
+#: src/fr-archive.c:100 src/fr-dialogs.c:1001
+msgid "ZIP archive (.zip)"
+msgstr "أرشيف ZIP (.zip)"
 
-msgid "Open"
-msgstr "فتح"
+#: src/fr-archive.c:101 src/fr-dialogs.c:1001
+msgid "7z archive (.7z)"
+msgstr "أرشيف 7z (.7z)"
 
-msgid "Extract…"
-msgstr "استخراج…"
+#: src/fr-archive.c:102 src/fr-dialogs.c:1002
+msgid "Tar archive (.tar)"
+msgstr "أرشيف Tar (.tar)"
 
-msgid "Copy"
-msgstr "نسخ"
+#: src/fr-archive.c:103 src/fr-dialogs.c:1002
+msgid "Tar with gzip (.tar.gz)"
+msgstr "أرشيف Tar مع gzip (.tar.gz)"
 
-msgid "Cut"
-msgstr "قص"
+#: src/fr-archive.c:104 src/fr-dialogs.c:1003
+msgid "Tar with xz (.tar.xz)"
+msgstr "أرشيف Tar مع xz (.tar.xz)"
 
-msgid "Rename…"
-msgstr "إعادة تسمية…"
+#: src/fr-archive.c:105 src/fr-dialogs.c:1003
+msgid "Tar with bzip2 (.tar.bz2)"
+msgstr "أرشيف Tar مع bzip2 (.tar.bz2)"
 
-msgid "File Roller"
-msgstr "File Roller"
+#: src/fr-archive.c:106 src/fr-dialogs.c:1004
+msgid "Tar with zstd (.tar.zst)"
+msgstr "أرشيف Tar مع zstd (.tar.zst)"
 
-msgid "Archive Manager"
-msgstr "مدير الأرشيفات"
+#: src/fr-archive.c:107 src/fr-dialogs.c:1004
+msgid "Tar with lz4 (.tar.lz4)"
+msgstr "أرشيف Tar مع lz4 (.tar.lz4)"
 
-msgid "Search results"
-msgstr "نتائج البحث"
+#: src/fr-archive.c:288
+msgid "Operation cancelled"
+msgstr "تم إلغاء العملية"
 
+#: src/fr-archive.c:879 src/fr-archive.c:2283 src/fr-archive.c:2301
+msgid "The archive is damaged"
+msgstr "الأرشيف تالف"
+
+#: src/fr-archive.c:1312
 #, c-format
-msgid "%u file selected · %s"
-msgid_plural "%u files selected · %s"
-msgstr[0] "تم تحديد %u ملف · %s"
-msgstr[1] "تم تحديد %u ملف واحد · %s"
-msgstr[2] "تم تحديد %u ملفين · %s"
-msgstr[3] "تم تحديد %u ملفات · %s"
-msgstr[4] "تم تحديد %u ملفًا · %s"
-msgstr[5] "تم تحديد %u ملف · %s"
+msgid "Could not create link “%s”"
+msgstr "تعذر إنشاء الرابط «%s»"
 
+#: src/fr-archive.c:1332 src/fr-archive.c:1371
 #, c-format
-msgid "%u file · %s"
-msgid_plural "%u files · %s"
-msgstr[0] "%u ملف · %s"
-msgstr[1] "%u ملف واحد · %s"
-msgstr[2] "%u ملفان · %s"
-msgstr[3] "%u ملفات · %s"
-msgstr[4] "%u ملفًا · %s"
-msgstr[5] "%u ملف · %s"
+msgid "Could not write “%s”: %s"
+msgstr "تعذر كتابة «%s»: %s"
 
-msgid "No archive opened"
-msgstr "لم يتم فتح أي أرشيف"
+#: src/fr-archive.c:1351 src/fr-archive.c:1407
+msgid "Error while extracting the archive"
+msgstr "حدث خطأ أثناء استخراج الأرشيف"
 
-msgid "Folder not found"
-msgstr "لم يتم العثور على المجلد"
+#: src/fr-archive.c:1670 src/fr-archive.c:1692 src/fr-archive.c:1754
+#: src/fr-archive.c:1773 src/fr-archive.c:1879 src/fr-archive.c:1919
+#: src/fr-archive.c:1940 src/fr-archive.c:1986
+msgid "Could not write the archive"
+msgstr "تعذر كتابة الأرشيف"
 
-msgid "Could not reload the archive"
-msgstr "تعذر إعادة تحميل الأرشيف"
+#: src/fr-archive.c:1849
+msgid "This archive format cannot be modified"
+msgstr "لا يمكن تعديل تنسيق الأرشيف هذا"
 
-msgid "The GNOME Project"
-msgstr "مشروع GNOME"
+#: src/fr-archive.c:1858
+#, c-format
+msgid "Could not create a temporary file: %s"
+msgstr "تعذر إنشاء ملف مؤقت: %s"
 
-msgid "Copyright © the File Roller authors"
-msgstr "© مؤلفو File Roller"
+#: src/fr-archive.c:1933 src/fr-archive.c:1958
+msgid "Error while reading the archive"
+msgstr "حدث خطأ أثناء قراءة الأرشيف"
 
-msgid ""
-"Create and modify archives.\n"
-"GTK 4 / libadwaita port of File Roller."
-msgstr ""
-"إنشاء الأرشيفات وتعديلها.\n"
-"إصدار File Roller لـGTK 4 / libadwaita."
+#: src/fr-archive.c:1998
+#, c-format
+msgid "Could not replace the archive: %s"
+msgstr "تعذر استبدال الأرشيف: %s"
 
-msgid "Open…"
-msgstr "فتح…"
+#: src/fr-archive.c:2254
+msgid "A password is needed to test this archive"
+msgstr "مطلوب كلمة مرور لاختبار هذا الأرشيف"
 
-msgid "Save Archive As…"
-msgstr "حفظ الأرشيف باسم…"
+#: src/fr-dialogs.c:166
+msgid "Select Destination Folder"
+msgstr "اختيار مجلد الوجهة"
 
-msgid "Add Files…"
-msgstr "إضافة ملفات…"
+#: src/fr-dialogs.c:167
+msgid "_Select"
+msgstr "_اختيار"
 
-msgid "Test Integrity"
-msgstr "التحقق من السلامة"
+#: src/fr-dialogs.c:185 src/fr-dialogs.c:266
+msgid "Choose a destination folder"
+msgstr "اختر مجلد الوجهة"
 
-msgid "About File Roller"
-msgstr "حول File Roller"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Ask for each file"
+msgstr "السؤال عن كل ملف"
 
-msgid "Back"
-msgstr "رجوع"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Overwrite"
+msgstr "استبدال"
 
-msgid "Forward"
-msgstr "للأمام"
+#: src/fr-dialogs.c:236 src/fr-dialogs.c:1011
+msgid "Skip"
+msgstr "تخطي"
 
-msgid "Main Menu"
-msgstr "القائمة الرئيسية"
+#: src/fr-dialogs.c:251
+msgid "Extract Archive"
+msgstr "استخراج الأرشيف"
 
-msgid "Find (Ctrl+F)"
-msgstr "بحث (Ctrl+F)"
+#: src/fr-dialogs.c:255
+msgid "Destination Folder"
+msgstr "مجلد الوجهة"
 
-msgid "Extract (Ctrl+E)"
-msgstr "استخراج (Ctrl+E)"
+#: src/fr-dialogs.c:259
+msgid "Extract to"
+msgstr "استخراج إلى"
 
-msgid "Search files…"
-msgstr "بحث في الملفات…"
+#: src/fr-dialogs.c:270
+msgid "_Select…"
+msgstr "_اختيار…"
 
-msgid "Up one level"
-msgstr "مستوى أعلى"
+#: src/fr-dialogs.c:278
+msgid "Files"
+msgstr "الملفات"
 
-msgid "Folder path inside the archive…"
-msgstr "مسار المجلد داخل الأرشيف…"
+#: src/fr-dialogs.c:291
+msgid "Selected Files Only"
+msgstr "الملفات المحددة فقط"
 
-msgid "No Archive Opened"
-msgstr "لم يتم فتح أي أرشيف"
+#: src/fr-dialogs.c:305
+msgid "Options"
+msgstr "الخيارات"
 
-msgid "Open an archive or create a new one to get started"
-msgstr "افتح أرشيفًا أو أنشئ أرشيفًا جديدًا للبدء"
+#: src/fr-dialogs.c:310 src/fr-dialogs.c:1061
+msgid "Keep Folder Structure"
+msgstr "الحفاظ على بنية المجلدات"
 
-msgid "_Open…"
-msgstr "_فتح…"
+#: src/fr-dialogs.c:323 src/fr-dialogs.c:1067
+msgid "When a File Already Exists"
+msgstr "عند وجود ملف بالفعل"
 
-msgid "_New Archive"
-msgstr "_أرشيف جديد"
+#: src/fr-dialogs.c:333 src/fr-dialogs.c:546
+msgid "Encryption"
+msgstr "التشفير"
 
-msgid "Recent Archives"
-msgstr "الأرشيفات الحديثة"
+#: src/fr-dialogs.c:338 src/fr-dialogs.c:557 src/fr-dialogs.c:680
+msgid "Password"
+msgstr "كلمة المرور"
 
-msgid "Loading archive…"
-msgstr "جارٍ تحميل الأرشيف…"
+#: src/fr-dialogs.c:344
+msgid "_Extract"
+msgstr "_استخراج"
 
-msgid "Empty Folder"
-msgstr "مجلد فارغ"
+#: src/fr-dialogs.c:440
+msgid "Please enter a password"
+msgstr "يرجى إدخال كلمة مرور"
 
-msgid "There are no files here"
-msgstr "لا توجد ملفات هنا"
+#: src/fr-dialogs.c:446
+msgid "The passwords do not match"
+msgstr "كلمتا المرور غير متطابقتين"
 
-msgid "No Results Found"
-msgstr "لم يتم العثور على نتائج"
+#: src/fr-dialogs.c:497
+msgid "Archive Options"
+msgstr "خيارات الأرشيف"
 
-msgid "No files match your search"
-msgstr "لا توجد ملفات مطابقة لبحثك"
+#: src/fr-dialogs.c:531 src/fr-dialogs.c:880
+msgid "Format"
+msgstr "التنسيق"
 
-msgid "Clear Search"
-msgstr "مسح البحث"
+#: src/fr-dialogs.c:539 src/fr-dialogs.c:1046
+msgid "Compression Level"
+msgstr "مستوى الضغط"
+
+#: src/fr-dialogs.c:551
+msgid "Password Protect"
+msgstr "الحماية بكلمة مرور"
+
+#: src/fr-dialogs.c:564
+msgid "Confirm Password"
+msgstr "تأكيد كلمة المرور"
+
+#: src/fr-dialogs.c:661
+msgid "Password Required"
+msgstr "كلمة المرور مطلوبة"
+
+#: src/fr-dialogs.c:665
+#, c-format
+msgid "Enter the password for the archive “%s”:"
+msgstr "أدخل كلمة مرور الأرشيف «%s»:"
+
+#: src/fr-dialogs.c:668
+msgid "Enter the archive password:"
+msgstr "أدخل كلمة مرور الأرشيف:"
+
+#: src/fr-dialogs.c:683
+msgid "_Unlock"
+msgstr "_فتح القفل"
+
+#: src/fr-dialogs.c:746
+msgid "A file with the same name already exists"
+msgstr "يوجد ملف بنفس الاسم بالفعل"
+
+#: src/fr-dialogs.c:748
+msgid "_Skip"
+msgstr "_تخطي"
+
+#: src/fr-dialogs.c:749
+msgid "Skip _All"
+msgstr "تخطي _الكل"
+
+#: src/fr-dialogs.c:751
+msgid "Rename _All"
+msgstr "إعادة تسمية _الكل"
+
+#: src/fr-dialogs.c:752
+msgid "_Overwrite"
+msgstr "_استبدال"
+
+#: src/fr-dialogs.c:754
+msgid "Overwrite _All"
+msgstr "استبدال _الكل"
+
+#: src/fr-dialogs.c:789
+msgid "_Close"
+msgstr "_إغلاق"
+
+#: src/fr-dialogs.c:801
+msgid "Error"
+msgstr "خطأ"
+
+#: src/fr-dialogs.c:809
+msgid "Information"
+msgstr "معلومات"
+
+#: src/fr-dialogs.c:874 src/fr-dialogs.c:1157
+msgid "Location"
+msgstr "الموقع"
+
+#: src/fr-dialogs.c:884
+msgid "Size on Disk"
+msgstr "الحجم على القرص"
+
+#: src/fr-dialogs.c:887
+msgid "Encrypted"
+msgstr "مشفر"
+
+#: src/fr-dialogs.c:888 src/fr-dialogs.c:890
+msgid "Yes"
+msgstr "نعم"
+
+#: src/fr-dialogs.c:888 src/fr-dialogs.c:890
+msgid "No"
+msgstr "لا"
+
+#: src/fr-dialogs.c:889
+msgid "Writable"
+msgstr "قابل للكتابة"
+
+#: src/fr-dialogs.c:894
+msgid "Contents"
+msgstr "المحتوى"
+
+#: src/fr-dialogs.c:898
+msgid "Files and Folders"
+msgstr "الملفات والمجلدات"
+
+#: src/fr-dialogs.c:902
+msgid "Uncompressed Size"
+msgstr "الحجم غير المضغوط"
+
+#: src/fr-dialogs.c:909
+#, c-format
+msgid "%.0f%% of the original size"
+msgstr "%.0f%% من الحجم الأصلي"
+
+#: src/fr-dialogs.c:912
+msgid "—"
+msgstr "—"
+
+#: src/fr-dialogs.c:913
+msgid "Compressed Size"
+msgstr "الحجم المضغوط"
+
+#: src/fr-dialogs.c:1037
+msgid "Creating Archives"
+msgstr "إنشاء الأرشيفات"
+
+#: src/fr-dialogs.c:1040
+msgid "Default Format"
+msgstr "التنسيق الافتراضي"
+
+#: src/fr-dialogs.c:1056
+msgid "Extracting Archives"
+msgstr "استخراج الأرشيفات"
+
+#: src/fr-dialogs.c:1073
+msgid "Viewing"
+msgstr "العرض"
+
+#: src/fr-dialogs.c:1080
+msgid "Sort Order"
+msgstr "ترتيب الفرز"
+
+#: src/fr-dialogs.c:1086
+msgid "Add Opened Archives to Recent Files"
+msgstr "إضافة الأرشيفات المفتوحة إلى الملفات الحديثة"
+
+#: src/fr-dialogs.c:1093
+msgid "Ask Before Deleting Files"
+msgstr "السؤال قبل حذف الملفات"
+
+#: src/fr-dialogs.c:1151
+msgid "Close Archive"
+msgstr "إغلاق الأرشيف"
+
+#: src/fr-dialogs.c:1156
+msgid "Find"
+msgstr "بحث"

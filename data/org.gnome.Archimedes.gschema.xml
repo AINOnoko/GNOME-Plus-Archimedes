@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="org.gnome.FileRoller4" path="/org/gnome/FileRoller4/"
-          gettext-domain="file-roller-gtk4">
+  <schema id="org.gnome.Archimedes" path="/org/gnome/Archimedes/"
+          gettext-domain="archimedes">
     <key name="default-format" type="s">
       <choices>
         <choice value="zip"/>
