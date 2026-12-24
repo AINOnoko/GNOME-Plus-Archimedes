@@ -88,7 +88,7 @@ sudo pacman -S meson ninja gettext gtk4 libadwaita libarchive glib2
 ### Команды сборки
 
 ```sh
-git clone https://github.com/AINOnoko/GNOME-Plus-Archimedes.git
+git clone --depth 1 --branch main --no-tags https://github.com/AINOnoko/GNOME-Plus-Archimedes.git
 cd GNOME-Plus-Archimedes
 
 meson setup build
