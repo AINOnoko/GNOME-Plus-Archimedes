@@ -1,0 +1,139 @@
+[English](README.md) | [العربية](README.ar.md) | [中文](README.zh_CN.md) | **Español** | [Français](README.fr.md) | [Русский](README.ru.md)
+
+# Archimedes
+
+[![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](COPYING)
+[![GTK](https://img.shields.io/badge/GTK-4.12%2B-lightgrey.svg)](#compilación)
+[![libadwaita](https://img.shields.io/badge/libadwaita-1.5%2B-lightgrey.svg)](#compilación)
+
+Archimedes es un archivador de la suite de programas **GNOME-PLUS**,
+escrito en C con una interfaz **GTK 4** / **libadwaita** y un motor
+**libarchive**. Identificador de la aplicación: `org.gnome.Archimedes`.
+
+![Ventana principal de Archimedes — temas claro y oscuro](docs/screenshot.png)
+
+## Interfaz
+
+- **Barra de cabecera**: botones de navegación atrás/adelante, **Abrir**,
+  búsqueda, campo de ruta (`Ctrl+L`) con un botón de menú de carpeta,
+  **Añadir archivos** y el menú principal (hamburguesa). El menú principal
+  contiene: Nuevo / Abrir / Guardar como / Añadir archivos; Extraer /
+  Eliminar / Comprobar / Propiedades; Ordenar por ▸; Preferencias /
+  Atajos de teclado / Ayuda / Acerca de / Salir.
+- **Tabla de archivos**: columnas Nombre / Tamaño / Tipo / Modificado con
+  iconos y descripciones de tipos; ordenación al hacer clic en un
+  encabezado de columna (o desde el menú); las columnas pueden
+  reordenarse y redimensionarse con el ratón.
+- **Entrada «..»** como primera fila en las subcarpetas: subir un nivel,
+  al estilo WinRAR (en la raíz del archivo no existe: no hay adónde subir).
+- **Comentario del archivo** como sección sobre la lista de archivos,
+  cuando el archivo tiene comentario.
+- **Menú contextual** con el clic derecho: Abrir, Extraer…, Copiar,
+  Cortar, Renombrar…, Eliminar.
+- **Pantalla de inicio** sin ningún archivo abierto: lista de archivos
+  recientes.
+
+## Características
+
+- **Exploración de archivos**: navegación por carpetas, campo de ruta,
+  búsqueda, ordenación por nombre/tamaño/tipo/fecha, lista de archivos
+  recientes. En las subcarpetas, la primera fila es siempre la entrada
+  «..» para subir un nivel.
+- **Creación y escritura**: ZIP, 7z, TAR, TAR.GZ, TAR.XZ, TAR.BZ2,
+  TAR.ZST, TAR.LZ4.
+- **Lectura**: RAR, ISO, CAB, DEB y otros formatos compatibles con libarchive.
+- **Extracción** de todos los archivos o solo de los seleccionados,
+  conservando la estructura de carpetas y con elección de la política de
+  sobrescritura.
+- **Edición de archivos**: añadir, eliminar y renombrar entradas, con
+  deshacer la última eliminación.
+- **Comentario del archivo**: lectura del comentario ZIP (registro EOCD);
+  se muestra sobre la lista de archivos solo si no está vacío.
+- **Cifrado**: ZIP y 7z con AES-256; la contraseña se solicita al extraer
+  y al comprobar un archivo cifrado.
+- **Comprobación de integridad** (`Comprobar`) y diálogo de
+  **Propiedades** del archivo.
+- **Arrastrar y soltar en ambos sentidos**: los archivos pueden soltarse
+  en la ventana de la aplicación y arrastrarse desde un archivo al gestor
+  de archivos (Nautilus, etc.): los archivos se extraen en una carpeta
+  temporal y se pasan como lista URI estándar.
+- **Localización**: inglés por defecto (cadenas fuente); traducciones
+  para todas las lenguas oficiales de la ONU: árabe, chino simplificado,
+  español, ruso y francés (`po/*.po`), con las formas de plural según
+  las reglas de cada idioma. El idioma sigue la configuración regional
+  del sistema.
+
+## Compilación
+
+Verificado en Debian 13 (trixie: GTK 4.18, libadwaita 1.7) y en
+Debian sid (GTK 4.24, libadwaita 1.10).
+
+### Dependencias
+
+Requisitos: GTK ≥ 4.12, libadwaita ≥ 1.5, GLib ≥ 2.76, libarchive ≥ 3.6,
+más Meson, Ninja y gettext.
+
+**Debian / Ubuntu**
+
+```sh
+sudo apt install meson ninja-build gettext \
+    libgtk-4-dev libadwaita-1-dev libarchive-dev libglib2.0-dev
+```
+
+**Fedora**
+
+```sh
+sudo dnf install meson ninja-build gettext \
+    gtk4-devel libadwaita-devel libarchive-devel glib2-devel
+```
+
+**Arch Linux**
+
+```sh
+sudo pacman -S meson ninja gettext gtk4 libadwaita libarchive glib2
+```
+
+### Comandos de compilación
+
+```sh
+git clone https://github.com/AINOnoko/GNOME-Plus-Archimedes.git
+cd GNOME-Plus-Archimedes
+
+meson setup build
+meson compile -C build
+meson test -C build        # prueba headless roundtrip del motor
+sudo meson install -C build
+```
+
+Instalación en el directorio personal sin `sudo`:
+
+```sh
+meson setup --prefix="$HOME/.local" build
+meson compile -C build
+meson install -C build
+```
+
+### Ejecución
+
+```sh
+archimedes                 # pantalla de inicio con archivos recientes
+archimedes archive.zip     # abrir un archivo concreto
+```
+
+La aplicación también aparece en el menú de aplicaciones (archivo
+`org.gnome.Archimedes.desktop`) y admite la acción «New Archive».
+
+## Estructura del proyecto
+
+```
+src/        código fuente C (ventana, operaciones, diálogos, motor libarchive)
+data/       esquema GSettings, .desktop, metainformación, iconos
+po/         traducciones gettext: ar, es, fr, ru, zh_CN
+tests/      prueba headless roundtrip del motor
+docs/       capturas de pantalla para el README
+```
+
+## Licencia
+
+GPL-2.0-or-later. Los textos completos están en los archivos
+[COPYING](COPYING) y [LICENSE](LICENSE).
