@@ -34,6 +34,9 @@ enum
   SORT_BY_TYPE = 3,
 };
 
+static void navigate_up (FrWindow *self);
+static gboolean is_parent_entry (FrWindow *self, FrArchiveFile *file);
+
 G_DEFINE_TYPE (FrWindow, fr_window, ADW_TYPE_APPLICATION_WINDOW)
 
 /* ------------------------------------------------------------------ */
@@ -114,9 +117,11 @@ fr_window_get_selected_files (FrWindow *self, GPtrArray *out_array)
           FrArchiveFile *file;
 
           file = FR_ARCHIVE_FILE (g_list_model_get_item (
-                                    G_LIST_MODEL (self->filter_model), index));
-          if (file != NULL)
+                                    G_LIST_MODEL (self->selection), index));
+          if (file != NULL && !is_parent_entry (self, file))
             g_ptr_array_add (out_array, file);
+          else if (file != NULL)
+            g_object_unref (file);
         }
       while (gtk_bitset_iter_next (&iter, &index));
     }
@@ -519,6 +524,33 @@ select_file_in_view (FrWindow *self, FrArchiveFile *file)
     }
 }
 
+static gboolean
+is_parent_entry (FrWindow *self, FrArchiveFile *file)
+{
+  return file != NULL && file == self->parent_file;
+}
+
+/* Keep the ".." entry (like in WinRAR) in its one-item model while
+ * browsing a subfolder. The model is flattened *after* the sort
+ * model, so ".." always stays the first row, whatever the sort. */
+static void
+update_parent_entry (FrWindow *self)
+{
+  gboolean in_subdir;
+  guint n;
+
+  if (self->parent_model == NULL)
+    return;
+
+  in_subdir = self->current_path != NULL && self->current_path[0] != '\0';
+  n = g_list_model_get_n_items (G_LIST_MODEL (self->parent_model));
+
+  if (in_subdir && n == 0)
+    g_list_store_append (self->parent_model, self->parent_file);
+  else if (!in_subdir && n > 0)
+    g_list_store_remove (self->parent_model, 0);
+}
+
 static void
 row_secondary_pressed (GtkGestureClick *gesture,
                        gint             n_press,
@@ -539,6 +571,12 @@ row_secondary_pressed (GtkGestureClick *gesture,
   if (file == NULL)
     return;
 
+  if (is_parent_entry (self, file))
+    {
+      navigate_up (self);
+      return;
+    }
+
   select_file_in_view (self, file);
   show_context_menu (self, row, file, x, y);
 }
@@ -555,6 +593,13 @@ row_long_pressed (GtkGestureLongPress *gesture,
 
   if (file == NULL)
     return;
+
+  if (is_parent_entry (self, file))
+    {
+      navigate_up (self);
+      return;
+    }
+
   select_file_in_view (self, file);
   show_context_menu (self, row, file, x, y);
 }
@@ -570,6 +615,10 @@ row_drag_prepare (GtkDragSource *source,
 
   (void) x;
   (void) y;
+
+  if (is_parent_entry (self, g_object_get_data (G_OBJECT (row), "file")))
+    return NULL;
+
   return fr_window_prepare_drag (self, row);
 }
 
@@ -807,11 +856,13 @@ list_activated (GtkListView *list_view,
 
   (void) list_view;
   file = FR_ARCHIVE_FILE (g_list_model_get_item (
-                            G_LIST_MODEL (self->filter_model), position));
+                            G_LIST_MODEL (self->selection), position));
   if (file == NULL)
     return;
 
-  if (fr_archive_file_get_is_directory (file))
+  if (is_parent_entry (self, file))
+    navigate_up (self);
+  else if (fr_archive_file_get_is_directory (file))
     fr_window_navigate_to (self, fr_archive_file_get_full_path (file));
   else
     gtk_widget_activate_action (GTK_WIDGET (self), "win.open-selected", NULL);
@@ -837,6 +888,7 @@ fr_window_reset_navigation (FrWindow *self)
   self->current_path = g_strdup ("");
   clear_queue (&self->back_queue);
   clear_queue (&self->forward_queue);
+  update_parent_entry (self);
 }
 
 static void
@@ -848,6 +900,7 @@ set_current_path (FrWindow *self, const gchar *path)
   fr_window_refresh_pathbar (self);
   fr_window_refresh_title (self);
   fr_window_refresh_actions (self);
+  update_parent_entry (self);
 }
 
 void
@@ -969,6 +1022,7 @@ update_selection_label (FrWindow *self)
       GPtrArray *files = g_ptr_array_new_with_free_func (g_object_unref);
       guint64 selected_size = 0;
       fr_window_get_selected_files (self, files);
+      selected = files->len;
       for (guint i = 0; i < files->len; i++)
         {
           FrArchiveFile *file = g_ptr_array_index (files, i);
@@ -976,14 +1030,17 @@ update_selection_label (FrWindow *self)
             selected_size += fr_archive_file_get_size (file);
         }
       g_ptr_array_free (files, TRUE);
-      gchar *selected_size_str = g_format_size (selected_size);
-      text = g_strdup_printf (ngettext ("%u file selected · %s",
-                                        "%u files selected · %s",
-                                        (unsigned) selected),
-                              (unsigned) selected, selected_size_str);
-      g_free (selected_size_str);
+      if (selected > 0)
+        {
+          gchar *selected_size_str = g_format_size (selected_size);
+          text = g_strdup_printf (ngettext ("%u file selected · %s",
+                                            "%u files selected · %s",
+                                            (unsigned) selected),
+                                  (unsigned) selected, selected_size_str);
+          g_free (selected_size_str);
+        }
     }
-  else
+  if (selected == 0)
     {
       text = g_strdup_printf (ngettext ("%u file · %s",
                                         "%u files · %s",
@@ -1039,7 +1096,6 @@ fr_window_refresh_actions (FrWindow *self)
   gboolean has_archive;
   gboolean writable;
   gboolean busy = self->busy;
-  GtkBitset *bits;
   guint64 selected = 0;
   gboolean single_selected = FALSE;
   gboolean selected_is_dir = FALSE;
@@ -1047,25 +1103,20 @@ fr_window_refresh_actions (FrWindow *self)
   has_archive = fr_archive_get_file (self->archive) != NULL;
   writable = has_archive && fr_archive_get_writable (self->archive);
 
-  bits = selected_bitset (self);
-  if (bits != NULL)
-    {
-      selected = gtk_bitset_get_size (bits);
-      gtk_bitset_unref (bits);
-    }
-
-  if (selected == 1)
-    {
-      GPtrArray *files = g_ptr_array_new_with_free_func (g_object_unref);
-      fr_window_get_selected_files (self, files);
-      if (files->len == 1)
-        {
-          single_selected = TRUE;
-          selected_is_dir = fr_archive_file_get_is_directory (
-                              g_ptr_array_index (files, 0));
-        }
-      g_ptr_array_free (files, TRUE);
-    }
+  /* Count only real files: the ".." entry is selectable in the
+   * view but must never enable copy/cut/delete/open actions. */
+  {
+    GPtrArray *files = g_ptr_array_new_with_free_func (g_object_unref);
+    fr_window_get_selected_files (self, files);
+    selected = files->len;
+    if (files->len == 1)
+      {
+        single_selected = TRUE;
+        selected_is_dir = fr_archive_file_get_is_directory (
+                            g_ptr_array_index (files, 0));
+      }
+    g_ptr_array_free (files, TRUE);
+  }
 
   set_action_enabled (self, "new", !busy);
   set_action_enabled (self, "open", !busy);
@@ -2129,7 +2180,7 @@ build_ui (FrWindow *self)
   gtk_box_append (root, GTK_WIDGET (self->search_bar));
 
 
-  /* Models: store -> filter -> sort -> selection -> column view.
+  /* Models: store -> filter -> sort -> flatten(.., sorted) -> selection -> column view.
    * The column view owns the sorter; the sort model must use it so
    * that header clicks actually sort (see GtkColumnView docs). */
   self->custom_filter = gtk_custom_filter_new (filter_func, self, NULL);
@@ -2161,8 +2212,27 @@ build_ui (FrWindow *self)
                        G_LIST_MODEL (self->filter_model),
                        g_object_ref (gtk_column_view_get_sorter (
                                        self->list_view)));
-  self->selection = gtk_single_selection_new (
-                      G_LIST_MODEL (self->sort_model));
+
+  /* ".." entry (WinRAR-style): a one-item model flattened *after*
+   * the sort model, so it always stays the first row in subfolders
+   * and never ends up inside the archive store itself. */
+  self->parent_file = fr_archive_file_new ("..", 0, 0, 0, TRUE, FALSE,
+                                           NULL, 0, NULL, NULL);
+  self->parent_model = g_list_store_new (FR_TYPE_ARCHIVE_FILE);
+  {
+    GListStore *models = g_list_store_new (G_TYPE_OBJECT);
+    g_list_store_append (models, self->parent_model);
+    g_list_store_append (models, self->sort_model);
+    /* NOTE: keep our own reference in the window field and do not
+     * unref it here: dropping it right after wrapping into the
+     * selection model finalizes the flatten model and crashes in
+     * its dispose (disconnecting from the submodels). */
+    self->flatten_model = gtk_flatten_list_model_new (G_LIST_MODEL (models));
+    g_object_unref (models);
+
+    self->selection = gtk_single_selection_new (
+                        G_LIST_MODEL (self->flatten_model));
+  }
   gtk_single_selection_set_autoselect (self->selection, FALSE);
   gtk_single_selection_set_can_unselect (self->selection, TRUE);
   gtk_column_view_set_model (self->list_view,

@@ -65,7 +65,10 @@ struct _FrWindow
 
   /* Models: GListStore -> Sort -> Filter -> SingleSelection */
   GtkSortListModel   *sort_model;
+  GtkFlattenListModel *flatten_model;
   GtkFilterListModel *filter_model;
+  GListStore         *parent_model;
+  FrArchiveFile      *parent_file;
   GtkCustomFilter    *custom_filter;
   GtkSingleSelection *selection;
   gint                sort_column;    /* 0 name, 1 size, 2 modified, 3 path */
