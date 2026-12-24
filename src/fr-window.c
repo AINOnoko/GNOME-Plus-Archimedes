@@ -31,7 +31,7 @@ enum
   SORT_BY_NAME = 0,
   SORT_BY_SIZE = 1,
   SORT_BY_MODIFIED = 2,
-  SORT_BY_PATH = 3,
+  SORT_BY_TYPE = 3,
 };
 
 G_DEFINE_TYPE (FrWindow, fr_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -196,23 +196,35 @@ filter_func (gpointer item, gpointer user_data)
   return fr_window_entry_matches (self, FR_ARCHIVE_FILE (item));
 }
 
-static gint
-sort_func (gconstpointer a,
-           gconstpointer b,
-           gpointer      user_data)
+static gchar *
+file_description_text (FrArchiveFile *file)
 {
-  FrWindow *self = user_data;
-  FrArchiveFile *fa = FR_ARCHIVE_FILE ((gpointer) a);
-  FrArchiveFile *fb = FR_ARCHIVE_FILE ((gpointer) b);
+  if (fr_archive_file_get_is_link (file) &&
+      fr_archive_file_get_link_target (file) != NULL)
+    return g_strdup_printf ("→ %s", fr_archive_file_get_link_target (file));
+
+  if (fr_archive_file_get_owner (file) != NULL &&
+      fr_archive_file_get_group (file) != NULL)
+    return g_strdup_printf ("%s · %s",
+                            fr_archive_file_get_owner (file),
+                            fr_archive_file_get_group (file));
+
+  return g_content_type_get_description (
+           fr_archive_file_get_mime_type (file));
+}
+
+static gint
+compare_files (FrArchiveFile *fa, FrArchiveFile *fb, gint key)
+{
   gboolean a_dir = fr_archive_file_get_is_directory (fa);
   gboolean b_dir = fr_archive_file_get_is_directory (fb);
   gint result = 0;
 
-  /* Folders first, regardless of the sort direction. */
+  /* Folders first (in ascending order). */
   if (a_dir != b_dir)
     return a_dir ? -1 : 1;
 
-  switch (self->sort_column)
+  switch (key)
     {
     case SORT_BY_SIZE:
       {
@@ -228,10 +240,15 @@ sort_func (gconstpointer a,
         result = sa < sb ? -1 : (sa > sb ? 1 : 0);
         break;
       }
-    case SORT_BY_PATH:
-      result = g_strcmp0 (fr_archive_file_get_full_path (fa),
-                          fr_archive_file_get_full_path (fb));
-      break;
+    case SORT_BY_TYPE:
+      {
+        gchar *ta = file_description_text (fa);
+        gchar *tb = file_description_text (fb);
+        result = g_strcmp0 (ta, tb);
+        g_free (ta);
+        g_free (tb);
+        break;
+      }
     case SORT_BY_NAME:
     default:
       {
@@ -247,7 +264,27 @@ sort_func (gconstpointer a,
       }
     }
 
-  return self->sort_descending ? -result : result;
+  if (result == 0 && key != SORT_BY_NAME)
+    {
+      gchar *na = g_utf8_casefold (fr_archive_file_get_name (fa), -1);
+      gchar *nb = g_utf8_casefold (fr_archive_file_get_name (fb), -1);
+      result = g_strcmp0 (na, nb);
+      g_free (na);
+      g_free (nb);
+    }
+
+  return result;
+}
+
+static GtkOrdering
+column_sort_func (gconstpointer a, gconstpointer b, gpointer user_data)
+{
+  gint key = GPOINTER_TO_INT (user_data);
+  gint result = compare_files (FR_ARCHIVE_FILE ((gpointer) a),
+                               FR_ARCHIVE_FILE ((gpointer) b), key);
+
+  return result < 0 ? GTK_ORDERING_SMALLER
+         : result > 0 ? GTK_ORDERING_LARGER : GTK_ORDERING_EQUAL;
 }
 
 void
@@ -255,13 +292,14 @@ fr_window_sort_changed (FrWindow *self)
 {
   gchar *column = g_settings_get_string (self->settings, "sort-column");
   gchar *order = g_settings_get_string (self->settings, "sort-order");
+  GtkColumnViewColumn *sort_column = NULL;
 
   if (g_strcmp0 (column, "size") == 0)
     self->sort_column = SORT_BY_SIZE;
   else if (g_strcmp0 (column, "modified") == 0)
     self->sort_column = SORT_BY_MODIFIED;
-  else if (g_strcmp0 (column, "path") == 0)
-    self->sort_column = SORT_BY_PATH;
+  else if (g_strcmp0 (column, "type") == 0)
+    self->sort_column = SORT_BY_TYPE;
   else
     self->sort_column = SORT_BY_NAME;
 
@@ -269,9 +307,59 @@ fr_window_sort_changed (FrWindow *self)
   g_free (column);
   g_free (order);
 
-  if (self->custom_sorter != NULL)
-    gtk_sorter_changed (GTK_SORTER (self->custom_sorter),
-                        GTK_SORTER_CHANGE_DIFFERENT);
+  if (self->list_view == NULL)
+    return;
+
+  switch (self->sort_column)
+    {
+    case SORT_BY_SIZE:     sort_column = self->size_column; break;
+    case SORT_BY_MODIFIED: sort_column = self->modified_column; break;
+    case SORT_BY_TYPE:     sort_column = self->type_column; break;
+    default:               sort_column = self->name_column; break;
+    }
+
+  self->applying_sort = TRUE;
+  gtk_column_view_sort_by_column (
+    self->list_view, sort_column,
+    self->sort_descending ? GTK_SORT_DESCENDING
+                          : GTK_SORT_ASCENDING);
+  self->applying_sort = FALSE;
+}
+
+static void
+sort_column_changed (GObject    *object,
+                     GParamSpec *pspec,
+                     gpointer    user_data)
+{
+  FrWindow *self = user_data;
+  GtkColumnViewColumn *column;
+  GtkSorterOrder order;
+  const gchar *key = NULL;
+
+  (void) object;
+  (void) pspec;
+  if (self->applying_sort || self->list_view == NULL)
+    return;
+
+  g_object_get (self->list_view, "sort-column", &column,
+                "sort-order", &order, NULL);
+  if (column == self->name_column)
+    key = "name";
+  else if (column == self->size_column)
+    key = "size";
+  else if (column == self->type_column)
+    key = "type";
+  else if (column == self->modified_column)
+    key = "modified";
+  if (column != NULL)
+    g_object_unref (column);
+  if (key == NULL)
+    return;
+
+  g_settings_set_string (self->settings, "sort-column", key);
+  g_settings_set_string (self->settings, "sort-order",
+                         order == GTK_SORT_DESCENDING
+                           ? "descending" : "ascending");
 }
 
 void
@@ -414,12 +502,12 @@ fr_window_popover_popup_idle (gpointer user_data)
 static void
 select_file_in_view (FrWindow *self, FrArchiveFile *file)
 {
-  guint n = g_list_model_get_n_items (G_LIST_MODEL (self->filter_model));
+  guint n = g_list_model_get_n_items (G_LIST_MODEL (self->selection));
 
   for (guint i = 0; i < n; i++)
     {
       FrArchiveFile *candidate = FR_ARCHIVE_FILE (
-        g_list_model_get_item (G_LIST_MODEL (self->filter_model), i));
+        g_list_model_get_item (G_LIST_MODEL (self->selection), i));
       gboolean found = candidate == file;
       g_object_unref (candidate);
       if (found)
@@ -488,172 +576,226 @@ row_drag_prepare (GtkDragSource *source,
 /* ------------------------------------------------------------------ */
 /* List factory                                                       */
 
-static void
-factory_setup (GtkSignalListItemFactory *factory,
-               GtkListItem              *list_item,
-               gpointer                  user_data)
+/* Column factories ------------------------------------------------- */
+
+enum
 {
-  FrWindow *self = user_data;
-  GtkWidget *row, *icon, *name_label, *subtitle_label;
-  GtkWidget *size_label, *date_label, *text_box;
+  COL_NAME,
+  COL_SIZE,
+  COL_TYPE,
+  COL_MODIFIED
+};
+
+static void
+attach_cell_controllers (GtkWidget *cell, FrWindow *self)
+{
   GtkGestureClick *click;
   GtkGestureLongPress *long_press;
   GtkDragSource *drag_source;
 
-  (void) factory;
-
-  row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
-  gtk_widget_add_css_class (row, "file-row");
-
-  icon = gtk_image_new ();
-  gtk_image_set_pixel_size (GTK_IMAGE (icon), 32);
-  gtk_widget_set_valign (icon, GTK_ALIGN_CENTER);
-  gtk_box_append (GTK_BOX (row), icon);
-
-  text_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-  gtk_widget_set_hexpand (text_box, TRUE);
-  gtk_widget_set_valign (text_box, GTK_ALIGN_CENTER);
-
-  name_label = gtk_label_new (NULL);
-  gtk_label_set_xalign (GTK_LABEL (name_label), 0.0);
-  gtk_label_set_ellipsize (GTK_LABEL (name_label), PANGO_ELLIPSIZE_END);
-  gtk_box_append (GTK_BOX (text_box), name_label);
-
-  subtitle_label = gtk_label_new (NULL);
-  gtk_widget_add_css_class (subtitle_label, "dim-label");
-  gtk_widget_add_css_class (subtitle_label, "subtitle");
-  gtk_label_set_xalign (GTK_LABEL (subtitle_label), 0.0);
-  gtk_label_set_ellipsize (GTK_LABEL (subtitle_label), PANGO_ELLIPSIZE_END);
-  gtk_box_append (GTK_BOX (text_box), subtitle_label);
-
-  gtk_box_append (GTK_BOX (row), text_box);
-
-  size_label = gtk_label_new ("—");
-  gtk_label_set_width_chars (GTK_LABEL (size_label), 12);
-  gtk_label_set_xalign (GTK_LABEL (size_label), 1.0);
-  gtk_widget_set_valign (size_label, GTK_ALIGN_CENTER);
-  gtk_box_append (GTK_BOX (row), size_label);
-
-  date_label = gtk_label_new ("—");
-  gtk_label_set_width_chars (GTK_LABEL (date_label), 19);
-  gtk_widget_set_valign (date_label, GTK_ALIGN_CENTER);
-  gtk_box_append (GTK_BOX (row), date_label);
-
-  g_object_set_data (G_OBJECT (row), "icon", icon);
-  g_object_set_data (G_OBJECT (row), "name-label", name_label);
-  g_object_set_data (G_OBJECT (row), "subtitle-label", subtitle_label);
-  g_object_set_data (G_OBJECT (row), "size-label", size_label);
-  g_object_set_data (G_OBJECT (row), "date-label", date_label);
-
   click = GTK_GESTURE_CLICK (gtk_gesture_click_new ());
-  gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (click), GDK_BUTTON_SECONDARY);
+  gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (click),
+                                 GDK_BUTTON_SECONDARY);
   g_signal_connect (click, "pressed",
                     G_CALLBACK (row_secondary_pressed), self);
-  gtk_widget_add_controller (row, GTK_EVENT_CONTROLLER (click));
+  gtk_widget_add_controller (cell, GTK_EVENT_CONTROLLER (click));
 
   long_press = GTK_GESTURE_LONG_PRESS (gtk_gesture_long_press_new ());
   g_signal_connect (long_press, "pressed",
                     G_CALLBACK (row_long_pressed), self);
-  gtk_widget_add_controller (row, GTK_EVENT_CONTROLLER (long_press));
+  gtk_widget_add_controller (cell, GTK_EVENT_CONTROLLER (long_press));
 
   drag_source = gtk_drag_source_new ();
   gtk_drag_source_set_actions (drag_source, GDK_ACTION_COPY);
   g_signal_connect (drag_source, "prepare",
                     G_CALLBACK (row_drag_prepare), self);
-  gtk_widget_add_controller (row, GTK_EVENT_CONTROLLER (drag_source));
+  gtk_widget_add_controller (cell, GTK_EVENT_CONTROLLER (drag_source));
+}
 
-  gtk_list_item_set_child (list_item, row);
+static GtkWidget *
+make_cell (gint column, FrWindow *self)
+{
+  GtkWidget *cell;
+  GtkWidget *icon;
+  GtkWidget *label;
+
+  if (column == COL_NAME)
+    {
+      GtkBox *box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12));
+
+      gtk_widget_add_css_class (GTK_WIDGET (box), "file-row");
+      icon = gtk_image_new ();
+      gtk_image_set_pixel_size (GTK_IMAGE (icon), 24);
+      gtk_widget_set_valign (icon, GTK_ALIGN_CENTER);
+      gtk_box_append (box, icon);
+
+      label = gtk_label_new (NULL);
+      gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+      gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_END);
+      gtk_widget_set_hexpand (label, TRUE);
+      gtk_widget_set_valign (label, GTK_ALIGN_CENTER);
+      gtk_box_append (box, label);
+
+      g_object_set_data (G_OBJECT (box), "icon", icon);
+      g_object_set_data (G_OBJECT (box), "label", label);
+      attach_cell_controllers (GTK_WIDGET (box), self);
+      return GTK_WIDGET (box);
+    }
+
+  label = gtk_label_new ("—");
+  gtk_widget_add_css_class (label, "file-row");
+  gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_END);
+  gtk_widget_set_valign (label, GTK_ALIGN_CENTER);
+  if (column == COL_SIZE)
+    gtk_label_set_xalign (GTK_LABEL (label), 1.0);
+  else
+    {
+      gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+      gtk_widget_set_hexpand (label, TRUE);
+    }
+  cell = label;
+  g_object_set_data (G_OBJECT (cell), "label", label);
+  attach_cell_controllers (cell, self);
+  return cell;
 }
 
 static void
-factory_bind (GtkSignalListItemFactory *factory,
-              GtkListItem              *list_item,
-              gpointer                  user_data)
+column_factory_setup (GtkSignalListItemFactory *factory,
+                      GtkListItem              *list_item,
+                      gpointer                  user_data)
 {
-  FrWindow *self = user_data;
+  gint column = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (factory),
+                                                    "column-id"));
+
+  gtk_list_item_set_child (list_item,
+                           make_cell (column, FR_WINDOW (user_data)));
+}
+
+static void
+column_factory_bind (GtkSignalListItemFactory *factory,
+                     GtkListItem              *list_item,
+                     gpointer                  user_data)
+{
+  gint column = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (factory),
+                                                    "column-id"));
   FrArchiveFile *file;
-  GtkWidget *row, *icon, *name_label, *subtitle_label;
-  GtkWidget *size_label, *date_label;
-  GIcon *gicon;
+  GtkWidget *cell;
+  GtkWidget *label;
   gchar *text;
 
-  (void) factory;
-  (void) self;
+  (void) user_data;
 
   file = FR_ARCHIVE_FILE (gtk_list_item_get_item (list_item));
-  row = gtk_list_item_get_child (list_item);
-  icon = g_object_get_data (G_OBJECT (row), "icon");
-  name_label = g_object_get_data (G_OBJECT (row), "name-label");
-  subtitle_label = g_object_get_data (G_OBJECT (row), "subtitle-label");
-  size_label = g_object_get_data (G_OBJECT (row), "size-label");
-  date_label = g_object_get_data (G_OBJECT (row), "date-label");
+  cell = gtk_list_item_get_child (list_item);
+  label = g_object_get_data (G_OBJECT (cell), "label");
+  g_object_set_data (G_OBJECT (cell), "file", file);
 
-  g_object_set_data (G_OBJECT (row), "file", file);
-
-  if (fr_archive_file_get_is_directory (file))
-    gicon = g_themed_icon_new ("folder-symbolic");
-  else
-    gicon = g_content_type_get_icon (fr_archive_file_get_mime_type (file));
-  gtk_image_set_from_gicon (GTK_IMAGE (icon), gicon);
-  g_object_unref (gicon);
-
-  gtk_label_set_text (GTK_LABEL (name_label),
-                      fr_archive_file_get_name (file));
-
-  if (fr_archive_file_get_is_link (file) &&
-      fr_archive_file_get_link_target (file) != NULL)
+  switch (column)
     {
-      text = g_strdup_printf ("→ %s",
-                              fr_archive_file_get_link_target (file));
-    }
-  else if (fr_archive_file_get_owner (file) != NULL &&
-           fr_archive_file_get_group (file) != NULL)
-    {
-      text = g_strdup_printf ("%s · %s",
-                              fr_archive_file_get_owner (file),
-                              fr_archive_file_get_group (file));
-    }
-  else
-    {
-      text = g_content_type_get_description (
-               fr_archive_file_get_mime_type (file));
-    }
-  gtk_label_set_text (GTK_LABEL (subtitle_label), text != NULL ? text : "");
-  g_free (text);
+    case COL_NAME:
+      {
+        GtkWidget *icon = g_object_get_data (G_OBJECT (cell), "icon");
+        GIcon *gicon;
 
-  if (fr_archive_file_get_is_directory (file))
-    gtk_label_set_text (GTK_LABEL (size_label), "—");
-  else
-    {
-      text = g_format_size (fr_archive_file_get_size (file));
-      gtk_label_set_text (GTK_LABEL (size_label), text);
+        if (fr_archive_file_get_is_directory (file))
+          gicon = g_themed_icon_new ("folder-symbolic");
+        else
+          gicon = g_content_type_get_icon (
+                    fr_archive_file_get_mime_type (file));
+        gtk_image_set_from_gicon (GTK_IMAGE (icon), gicon);
+        g_object_unref (gicon);
+        gtk_label_set_text (GTK_LABEL (label),
+                            fr_archive_file_get_name (file));
+        break;
+      }
+    case COL_SIZE:
+      if (fr_archive_file_get_is_directory (file))
+        gtk_label_set_text (GTK_LABEL (label), "—");
+      else
+        {
+          text = g_format_size (fr_archive_file_get_size (file));
+          gtk_label_set_text (GTK_LABEL (label), text);
+          g_free (text);
+        }
+      break;
+    case COL_TYPE:
+      text = file_description_text (file);
+      gtk_label_set_text (GTK_LABEL (label), text != NULL ? text : "");
       g_free (text);
+      break;
+    case COL_MODIFIED:
+      if (fr_archive_file_get_modified (file) > 0)
+        {
+          GDateTime *date = g_date_time_new_from_unix_local (
+                              (gint64) fr_archive_file_get_modified (file));
+          text = g_date_time_format (date, "%d %b %Y, %H:%M");
+          gtk_label_set_text (GTK_LABEL (label), text);
+          g_free (text);
+          g_date_time_unref (date);
+        }
+      else
+        gtk_label_set_text (GTK_LABEL (label), "—");
+      break;
     }
-
-  if (fr_archive_file_get_modified (file) > 0)
-    {
-      GDateTime *date = g_date_time_new_from_unix_local (
-                          (gint64) fr_archive_file_get_modified (file));
-      text = g_date_time_format (date, "%d %b %Y, %H:%M");
-      gtk_label_set_text (GTK_LABEL (date_label), text);
-      g_free (text);
-      g_date_time_unref (date);
-    }
-  else
-    gtk_label_set_text (GTK_LABEL (date_label), "—");
 }
 
 static void
-factory_unbind (GtkSignalListItemFactory *factory,
-                GtkListItem              *list_item,
-                gpointer                  user_data)
+column_factory_unbind (GtkSignalListItemFactory *factory,
+                       GtkListItem              *list_item,
+                       gpointer                  user_data)
 {
-  GtkWidget *row = gtk_list_item_get_child (list_item);
+  gint column = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (factory),
+                                                    "column-id"));
+  GtkWidget *cell = gtk_list_item_get_child (list_item);
 
-  (void) factory;
   (void) user_data;
-  g_object_set_data (G_OBJECT (row), "file", NULL);
+  g_object_set_data (G_OBJECT (cell), "file", NULL);
+  if (column == COL_NAME)
+    {
+      GtkWidget *icon = g_object_get_data (G_OBJECT (cell), "icon");
+      if (icon != NULL)
+        gtk_image_clear (GTK_IMAGE (icon));
+    }
 }
+
+static GtkColumnViewColumn *
+make_column (FrWindow    *self,
+             const gchar *title,
+             gint         column_id,
+             gint         sort_key,
+             guint        width,
+             gboolean     expand)
+{
+  GtkSignalListItemFactory *factory =
+    GTK_SIGNAL_LIST_ITEM_FACTORY (gtk_signal_list_item_factory_new ());
+  GtkColumnViewColumn *column;
+  GtkCustomSorter *sorter;
+
+  g_object_set_data (G_OBJECT (factory), "column-id",
+                     GINT_TO_POINTER (column_id));
+  g_signal_connect (factory, "setup",
+                    G_CALLBACK (column_factory_setup), self);
+  g_signal_connect (factory, "bind",
+                    G_CALLBACK (column_factory_bind), self);
+  g_signal_connect (factory, "unbind",
+                    G_CALLBACK (column_factory_unbind), self);
+
+  column = gtk_column_view_column_new (title,
+                                       GTK_LIST_ITEM_FACTORY (factory));
+
+  sorter = gtk_custom_sorter_new (column_sort_func,
+                                  GINT_TO_POINTER (sort_key), NULL);
+  gtk_column_view_column_set_sorter (column, GTK_SORTER (sorter));
+
+  gtk_column_view_column_set_resizable (column, TRUE);
+  if (expand)
+    gtk_column_view_column_set_expand (column, TRUE);
+  else if (width > 0)
+    gtk_column_view_column_set_fixed_width (column, width);
+
+  return column;
+}
+
 
 static void
 list_activated (GtkListView *list_view,
@@ -783,17 +925,20 @@ fr_window_refresh_title (FrWindow *self)
       g_free (name);
     }
 
-  /* Sidebar comment section */
+  /* Sidebar comment section: shown only when the archive has a comment */
   if (self->comment_label != NULL)
     {
-      const gchar *comment = fr_archive_get_comment (self->archive);
+      const gchar *comment = file != NULL
+                               ? fr_archive_get_comment (self->archive)
+                               : NULL;
 
-      if (file == NULL)
-        gtk_label_set_text (self->comment_label, _("No archive opened"));
-      else if (comment != NULL && comment[0] != '\0')
-        gtk_label_set_text (self->comment_label, comment);
+      if (comment != NULL && comment[0] != '\0')
+        {
+          gtk_label_set_text (self->comment_label, comment);
+          gtk_widget_set_visible (self->comment_section, TRUE);
+        }
       else
-        gtk_label_set_text (self->comment_label, _("No comment"));
+        gtk_widget_set_visible (self->comment_section, FALSE);
     }
 }
 
@@ -1084,10 +1229,7 @@ search_toggled (GtkToggleButton *button, gpointer user_data)
 
   gtk_search_bar_set_search_mode (self->search_bar, active);
   if (active)
-    {
-      adw_navigation_split_view_set_show_content (self->split_view, TRUE);
-      gtk_widget_grab_focus (GTK_WIDGET (self->search_entry));
-    }
+    gtk_widget_grab_focus (GTK_WIDGET (self->search_entry));
   else
     {
       gtk_editable_set_text (GTK_EDITABLE (self->search_entry), "");
@@ -1582,10 +1724,10 @@ build_sort_menu_model (void)
                      g_variant_new_string ("name"));
   append_radio_item (section, _("Size"), "win.sort-by",
                      g_variant_new_string ("size"));
+  append_radio_item (section, _("Type"), "win.sort-by",
+                     g_variant_new_string ("type"));
   append_radio_item (section, _("Modified"), "win.sort-by",
                      g_variant_new_string ("modified"));
-  append_radio_item (section, _("Path"), "win.sort-by",
-                     g_variant_new_string ("path"));
   g_menu_append_section (sort_menu, NULL, G_MENU_MODEL (section));
   g_object_unref (section);
 
@@ -1681,23 +1823,59 @@ drop_handler (GtkDropTarget *target,
 /* UI construction                                                    */
 
 static void
+set_sidebar_visible (FrWindow *self, gboolean visible)
+{
+  self->sidebar_visible = visible;
+
+  if (self->sidebar_revealer != NULL)
+    gtk_revealer_set_reveal_child (self->sidebar_revealer, visible);
+
+  if (self->sidebar_toggle != NULL &&
+      gtk_toggle_button_get_active (self->sidebar_toggle) != visible)
+    {
+      g_signal_handler_block (self->sidebar_toggle,
+                              self->sidebar_toggle_handler);
+      gtk_toggle_button_set_active (self->sidebar_toggle, visible);
+      g_signal_handler_unblock (self->sidebar_toggle,
+                                self->sidebar_toggle_handler);
+    }
+}
+
+static void
+sidebar_toggled (GtkToggleButton *button, gpointer user_data)
+{
+  FrWindow *self = user_data;
+  gboolean visible = gtk_toggle_button_get_active (button);
+
+  if (self->sidebar_in_narrow)
+    self->sidebar_saved_visible = visible;
+  else
+    g_settings_set_boolean (self->settings, "sidebar-visible", visible);
+
+  set_sidebar_visible (self, visible);
+}
+
+static void
 narrow_breakpoint_apply (AdwBreakpoint *breakpoint,
                          gpointer       user_data)
 {
+  FrWindow *self = FR_WINDOW (user_data);
+
   (void) breakpoint;
-  adw_navigation_split_view_set_collapsed (
-    FR_WINDOW (user_data)->split_view, TRUE);
-  adw_navigation_split_view_set_show_content (
-    FR_WINDOW (user_data)->split_view, TRUE);
+  self->sidebar_saved_visible = self->sidebar_visible;
+  self->sidebar_in_narrow = TRUE;
+  set_sidebar_visible (self, FALSE);
 }
 
 static void
 narrow_breakpoint_unapply (AdwBreakpoint *breakpoint,
                            gpointer       user_data)
 {
+  FrWindow *self = FR_WINDOW (user_data);
+
   (void) breakpoint;
-  adw_navigation_split_view_set_collapsed (
-    FR_WINDOW (user_data)->split_view, FALSE);
+  self->sidebar_in_narrow = FALSE;
+  set_sidebar_visible (self, self->sidebar_saved_visible);
 }
 
 static GtkWidget *
@@ -1713,40 +1891,29 @@ icon_button (const gchar *icon_name,
   return GTK_WIDGET (button);
 }
 
-static void
-sidebar_action_activated (GtkButton *button, gpointer user_data)
-{
-  (void) button;
-  /* In collapsed (narrow) mode the sidebar is a separate page:
-   * jump back to the content after any sidebar action. */
-  adw_navigation_split_view_set_show_content (
-    FR_WINDOW (user_data)->split_view, TRUE);
-}
-
 static GtkWidget *
-action_tile (const gchar *icon_name,
-             const gchar *label,
-             const gchar *action_name,
-             FrWindow    *window)
+sidebar_button (const gchar *icon_name,
+                const gchar *label,
+                const gchar *action_name)
 {
   GtkButton *button = GTK_BUTTON (gtk_button_new ());
-  GtkBox *box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 8));
+  GtkBox *box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12));
   GtkWidget *image = gtk_image_new_from_icon_name (icon_name);
   GtkWidget *label_widget = gtk_label_new (label);
 
-  gtk_image_set_pixel_size (GTK_IMAGE (image), 32);
-  gtk_widget_set_halign (image, GTK_ALIGN_CENTER);
-  gtk_widget_set_halign (label_widget, GTK_ALIGN_CENTER);
+  gtk_image_set_pixel_size (GTK_IMAGE (image), 18);
+  gtk_widget_set_valign (image, GTK_ALIGN_CENTER);
+  gtk_label_set_xalign (GTK_LABEL (label_widget), 0.0);
   gtk_box_append (box, image);
   gtk_box_append (box, label_widget);
   gtk_button_set_child (button, GTK_WIDGET (box));
-  gtk_widget_add_css_class (GTK_WIDGET (button), "action-tile");
+  gtk_widget_add_css_class (GTK_WIDGET (button), "flat");
+  gtk_widget_add_css_class (GTK_WIDGET (button), "sidebar-action");
   if (action_name != NULL)
     g_object_set (button, "action-name", action_name, NULL);
-  g_signal_connect (button, "clicked",
-                    G_CALLBACK (sidebar_action_activated), window);
   return GTK_WIDGET (button);
 }
+
 
 static void
 build_ui (FrWindow *self)
@@ -1768,9 +1935,7 @@ build_ui (FrWindow *self)
   {
     AdwHeaderBar *sidebar_header;
     GtkBox *sidebar_box;
-    GtkGrid *actions_grid;
     GtkWidget *scroller;
-    GtkWidget *heading;
     GtkMenuButton *menu_button;
 
     sidebar_header = ADW_HEADER_BAR (adw_header_bar_new ());
@@ -1809,48 +1974,39 @@ build_ui (FrWindow *self)
     gtk_widget_set_margin_top (GTK_WIDGET (sidebar_box), 12);
     gtk_widget_set_margin_bottom (GTK_WIDGET (sidebar_box), 12);
 
-    heading = gtk_label_new (_("Actions"));
-    gtk_widget_add_css_class (heading, "title-4");
-    gtk_label_set_xalign (GTK_LABEL (heading), 0.0);
-    gtk_box_append (sidebar_box, heading);
+    {
+      GtkBox *actions_box =
+        GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 2));
 
-    actions_grid = GTK_GRID (gtk_grid_new ());
-    gtk_grid_set_column_spacing (actions_grid, 8);
-    gtk_grid_set_row_spacing (actions_grid, 8);
-    gtk_grid_set_column_homogeneous (actions_grid, TRUE);
-    gtk_grid_attach (actions_grid,
-                     action_tile ("list-add-symbolic", _("Open"),
-                                  "win.open", self),
-                     0, 0, 1, 1);
-    gtk_grid_attach (actions_grid,
-                     action_tile ("go-down-symbolic", _("Extract"),
-                                  "win.extract", self),
-                     1, 0, 1, 1);
-    gtk_grid_attach (actions_grid,
-                     action_tile ("user-trash-symbolic", _("Delete"),
-                                  "win.delete", self),
-                     0, 1, 1, 1);
-    gtk_grid_attach (actions_grid,
-                     action_tile ("document-save-as-symbolic", _("Archive"),
-                                  "win.save-as", self),
-                     1, 1, 1, 1);
-    gtk_box_append (sidebar_box, GTK_WIDGET (actions_grid));
+      gtk_box_append (actions_box,
+                      sidebar_button ("list-add-symbolic", _("Open"),
+                                      "win.open"));
+      gtk_box_append (actions_box,
+                      sidebar_button ("go-down-symbolic", _("Extract"),
+                                      "win.extract"));
+      gtk_box_append (actions_box,
+                      sidebar_button ("user-trash-symbolic", _("Delete"),
+                                      "win.delete"));
+      gtk_box_append (actions_box,
+                      sidebar_button ("document-save-as-symbolic",
+                                      _("Archive"), "win.save-as"));
+      gtk_box_append (sidebar_box, GTK_WIDGET (actions_box));
+    }
 
-    gtk_box_append (sidebar_box,
+    /* Comment section: visible only when the opened archive has one */
+    self->comment_section =
+      gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+    gtk_box_append (GTK_BOX (self->comment_section),
                     gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
-
-    heading = gtk_label_new (_("Commentary archive"));
-    gtk_widget_add_css_class (heading, "title-4");
-    gtk_label_set_xalign (GTK_LABEL (heading), 0.0);
-    gtk_box_append (sidebar_box, heading);
-
-    self->comment_label = GTK_LABEL (
-                            gtk_label_new (_("No archive opened")));
+    self->comment_label = GTK_LABEL (gtk_label_new (NULL));
     gtk_widget_add_css_class (GTK_WIDGET (self->comment_label),
                               "dim-label");
     gtk_label_set_xalign (self->comment_label, 0.0);
     gtk_label_set_wrap (self->comment_label, TRUE);
-    gtk_box_append (sidebar_box, GTK_WIDGET (self->comment_label));
+    gtk_box_append (GTK_BOX (self->comment_section),
+                    GTK_WIDGET (self->comment_label));
+    gtk_widget_set_visible (self->comment_section, FALSE);
+    gtk_box_append (sidebar_box, self->comment_section);
 
     scroller = gtk_scrolled_window_new ();
     gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller),
@@ -1863,6 +2019,21 @@ build_ui (FrWindow *self)
 
   /* Content header bar --------------------------------------------- */
   header = ADW_HEADER_BAR (adw_header_bar_new ());
+
+  self->sidebar_visible =
+    g_settings_get_boolean (self->settings, "sidebar-visible");
+  self->sidebar_saved_visible = self->sidebar_visible;
+
+  self->sidebar_toggle = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
+  gtk_button_set_icon_name (GTK_BUTTON (self->sidebar_toggle),
+                            "sidebar-show-symbolic");
+  gtk_toggle_button_set_active (self->sidebar_toggle, self->sidebar_visible);
+  gtk_widget_set_tooltip_text (GTK_WIDGET (self->sidebar_toggle),
+                               _("Toggle Sidebar"));
+  self->sidebar_toggle_handler =
+    g_signal_connect (self->sidebar_toggle, "toggled",
+                      G_CALLBACK (sidebar_toggled), self);
+  adw_header_bar_pack_start (header, GTK_WIDGET (self->sidebar_toggle));
 
   self->back_button = GTK_BUTTON (icon_button ("go-previous-symbolic",
                                                "win.back", _("Back")));
@@ -1958,34 +2129,46 @@ build_ui (FrWindow *self)
   gtk_box_append (root, GTK_WIDGET (self->search_bar));
 
 
-  /* Models: store -> sort -> filter -> selection -> list view */
-  self->custom_sorter = gtk_custom_sorter_new (sort_func, self, NULL);
-  self->sort_model = gtk_sort_list_model_new (
-                       G_LIST_MODEL (fr_archive_get_files (self->archive)),
-                       GTK_SORTER (self->custom_sorter));
-
+  /* Models: store -> filter -> sort -> selection -> column view.
+   * The column view owns the sorter; the sort model must use it so
+   * that header clicks actually sort (see GtkColumnView docs). */
   self->custom_filter = gtk_custom_filter_new (filter_func, self, NULL);
   self->filter_model = gtk_filter_list_model_new (
-                         G_LIST_MODEL (self->sort_model),
+                         G_LIST_MODEL (fr_archive_get_files (self->archive)),
                          GTK_FILTER (self->custom_filter));
 
-  self->selection = gtk_single_selection_new (G_LIST_MODEL (self->filter_model));
+  self->list_view = GTK_COLUMN_VIEW (gtk_column_view_new (NULL));
+  self->name_column = make_column (self, _("Name"), COL_NAME,
+                                   SORT_BY_NAME, 0, TRUE);
+  self->size_column = make_column (self, _("Size"), COL_SIZE,
+                                   SORT_BY_SIZE, 120, FALSE);
+  self->type_column = make_column (self, _("Type"), COL_TYPE,
+                                   SORT_BY_TYPE, 180, FALSE);
+  self->modified_column = make_column (self, _("Modified"), COL_MODIFIED,
+                                       SORT_BY_MODIFIED, 190, FALSE);
+  gtk_column_view_append_column (self->list_view, self->name_column);
+  gtk_column_view_append_column (self->list_view, self->size_column);
+  gtk_column_view_append_column (self->list_view, self->type_column);
+  gtk_column_view_append_column (self->list_view, self->modified_column);
+  g_signal_connect (self->list_view, "notify::sort-column",
+                    G_CALLBACK (sort_column_changed), self);
+  g_signal_connect (self->list_view, "notify::sort-order",
+                    G_CALLBACK (sort_column_changed), self);
+  g_signal_connect (self->list_view, "activate",
+                    G_CALLBACK (list_activated), self);
+
+  self->sort_model = gtk_sort_list_model_new (
+                       G_LIST_MODEL (self->filter_model),
+                       g_object_ref (gtk_column_view_get_sorter (
+                                       self->list_view)));
+  self->selection = gtk_single_selection_new (
+                      G_LIST_MODEL (self->sort_model));
   gtk_single_selection_set_autoselect (self->selection, FALSE);
   gtk_single_selection_set_can_unselect (self->selection, TRUE);
+  gtk_column_view_set_model (self->list_view,
+                             GTK_SELECTION_MODEL (self->selection));
 
-  {
-    GtkSignalListItemFactory *factory =
-      GTK_SIGNAL_LIST_ITEM_FACTORY (gtk_signal_list_item_factory_new ());
-    g_signal_connect (factory, "setup", G_CALLBACK (factory_setup), self);
-    g_signal_connect (factory, "bind", G_CALLBACK (factory_bind), self);
-    g_signal_connect (factory, "unbind", G_CALLBACK (factory_unbind), self);
-
-    self->list_view = GTK_LIST_VIEW (gtk_list_view_new (
-                                        GTK_SELECTION_MODEL (self->selection),
-                                        GTK_LIST_ITEM_FACTORY (factory)));
-    g_signal_connect (self->list_view, "activate",
-                      G_CALLBACK (list_activated), self);
-  }
+  fr_window_sort_changed (self);
 
   /* Main stack */
   stack = GTK_STACK (gtk_stack_new ());
@@ -2153,22 +2336,33 @@ build_ui (FrWindow *self)
   gtk_box_append (bottom_bar, GTK_WIDGET (self->bottom_stack));
   adw_toolbar_view_add_bottom_bar (toolbar, GTK_WIDGET (bottom_bar));
 
-  /* Sidebar + content in a navigation split view */
-  self->split_view = ADW_NAVIGATION_SPLIT_VIEW (
-                       adw_navigation_split_view_new ());
-  adw_navigation_split_view_set_min_sidebar_width (self->split_view, 220);
-  adw_navigation_split_view_set_max_sidebar_width (self->split_view, 300);
-  adw_navigation_split_view_set_sidebar (
-    self->split_view,
-    adw_navigation_page_new (GTK_WIDGET (sidebar_toolbar), _("Archimedes")));
-  adw_navigation_split_view_set_content (
-    self->split_view,
-    adw_navigation_page_new (GTK_WIDGET (toolbar), _("Archive")));
+  /* Sidebar + content side by side; the sidebar hides adaptively */
+  {
+    GtkBox *main_box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0));
+    GtkBox *sidebar_pane = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0));
 
-  /* Responsive wrapper: collapse the sidebar on narrow windows */
-  bin = ADW_BREAKPOINT_BIN (adw_breakpoint_bin_new ());
-  gtk_widget_set_size_request (GTK_WIDGET (bin), 320, 240);
-  adw_breakpoint_bin_set_child (bin, GTK_WIDGET (self->split_view));
+    gtk_widget_set_hexpand (GTK_WIDGET (toolbar), TRUE);
+    gtk_widget_set_size_request (GTK_WIDGET (sidebar_toolbar), 260, -1);
+    gtk_box_append (sidebar_pane, GTK_WIDGET (sidebar_toolbar));
+    gtk_box_append (sidebar_pane,
+                    gtk_separator_new (GTK_ORIENTATION_VERTICAL));
+
+    self->sidebar_revealer = GTK_REVEALER (gtk_revealer_new ());
+    gtk_revealer_set_transition_type (
+      self->sidebar_revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
+    gtk_revealer_set_transition_duration (self->sidebar_revealer, 200);
+    gtk_revealer_set_child (self->sidebar_revealer,
+                            GTK_WIDGET (sidebar_pane));
+    gtk_revealer_set_reveal_child (self->sidebar_revealer,
+                                   self->sidebar_visible);
+
+    gtk_box_append (main_box, GTK_WIDGET (self->sidebar_revealer));
+    gtk_box_append (main_box, GTK_WIDGET (toolbar));
+
+    bin = ADW_BREAKPOINT_BIN (adw_breakpoint_bin_new ());
+    gtk_widget_set_size_request (GTK_WIDGET (bin), 320, 240);
+    adw_breakpoint_bin_set_child (bin, GTK_WIDGET (main_box));
+  }
 
   breakpoint = adw_breakpoint_new (
                  adw_breakpoint_condition_parse ("max-width: 720px"));

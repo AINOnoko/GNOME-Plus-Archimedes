@@ -41,13 +41,24 @@ struct _FrWindow
   GQueue           forward_queue;
 
   /* Sidebar + content */
-  AdwNavigationSplitView *split_view;
+  GtkRevealer     *sidebar_revealer;
+  GtkToggleButton *sidebar_toggle;
+  gulong           sidebar_toggle_handler;
+  gboolean         sidebar_visible;
+  gboolean         sidebar_saved_visible;
+  gboolean         sidebar_in_narrow;
+  GtkWidget       *comment_section;
   GtkLabel        *comment_label;
 
   /* Main stack */
   GtkStack        *main_stack;
   AdwToastOverlay *toast_overlay;
-  GtkListView     *list_view;
+  GtkColumnView   *list_view;
+  GtkColumnViewColumn *name_column;
+  GtkColumnViewColumn *size_column;
+  GtkColumnViewColumn *type_column;
+  GtkColumnViewColumn *modified_column;
+  gboolean         applying_sort;
   GtkSpinner      *loading_spinner;
   GtkBox          *recent_section;
   GtkListBox      *recent_list;
@@ -56,7 +67,6 @@ struct _FrWindow
   GtkSortListModel   *sort_model;
   GtkFilterListModel *filter_model;
   GtkCustomFilter    *custom_filter;
-  GtkCustomSorter    *custom_sorter;
   GtkSingleSelection *selection;
   gint                sort_column;    /* 0 name, 1 size, 2 modified, 3 path */
   gboolean            sort_descending;

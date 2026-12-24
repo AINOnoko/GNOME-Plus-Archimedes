@@ -54,7 +54,7 @@
         <choice value="name"/>
         <choice value="size"/>
         <choice value="modified"/>
-        <choice value="path"/>
+        <choice value="type"/>
       </choices>
       <default>'name'</default>
       <summary>File list sort column</summary>
@@ -72,6 +72,12 @@
     <key name="add-to-recents" type="b">
       <default>true</default>
       <summary>Add opened archives to recent files</summary>
+    </key>
+
+    <key name="sidebar-visible" type="b">
+      <default>true</default>
+      <summary>Show the sidebar</summary>
+      <description>Remembered sidebar visibility in wide windows. Narrow windows hide the sidebar automatically.</description>
     </key>
 
     <key name="window-width" type="i">

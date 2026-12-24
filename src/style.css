@@ -10,8 +10,8 @@
 
 /* Sidebar action tiles (Open / Extract / Delete / Archive):
  * roomy padding around the icon-over-label stack. */
-.action-tile {
-  padding: 16px 8px;
+.sidebar-action {
+  padding: 6px 10px;
 }
 
 /* File list rows (built by the GtkListView factory in C). */
