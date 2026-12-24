@@ -819,3 +819,19 @@ msgstr "关闭归档"
 #: src/fr-dialogs.c:1156
 msgid "Find"
 msgstr "查找"
+
+#: src/fr-window.c
+msgid "Help"
+msgstr "帮助"
+
+#: src/fr-window.c
+msgid "Archimedes Help"
+msgstr "Archimedes 帮助"
+
+#: src/fr-window.c
+msgid "Close"
+msgstr "关闭"
+
+#: src/fr-window.c
+msgid "Open an archive with the Open button, or drag files onto the window. Double-click a folder to browse inside it; the \"..\" row goes up one level. Use the main menu to extract, add, delete or test files. Press Ctrl+F to search."
+msgstr "使用“打开”按钮打开存档，或将文件拖到窗口上。双击文件夹即可浏览其内容；“..”行可返回上一级。使用主菜单可解压、添加、删除文件或测试完整性。按 Ctrl+F 搜索。"

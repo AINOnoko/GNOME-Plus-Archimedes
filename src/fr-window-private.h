@@ -25,7 +25,6 @@ struct _FrWindow
   GtkButton        *forward_button;
   GtkButton        *add_button;
   GtkToggleButton  *search_button;
-  AdwWindowTitle   *title_widget;   /* sidebar title: "Archimedes" */
 
   /* Search */
   GtkSearchBar    *search_bar;
@@ -40,12 +39,7 @@ struct _FrWindow
   GQueue           back_queue;
   GQueue           forward_queue;
 
-  /* Sidebar + content */
-  GtkRevealer     *sidebar_revealer;
-  GtkToggleButton *sidebar_toggle;
-  gulong           sidebar_toggle_handler;
-  gboolean         sidebar_visible;
-  gboolean         sidebar_in_narrow;
+  /* Archive comment (shown above the file list when present) */
   GtkWidget       *comment_section;
   GtkLabel        *comment_label;
 

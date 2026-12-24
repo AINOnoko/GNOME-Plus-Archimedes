@@ -834,3 +834,19 @@ msgstr "إغلاق الأرشيف"
 #: src/fr-dialogs.c:1156
 msgid "Find"
 msgstr "بحث"
+
+#: src/fr-window.c
+msgid "Help"
+msgstr "مساعدة"
+
+#: src/fr-window.c
+msgid "Archimedes Help"
+msgstr "مساعدة Archimedes"
+
+#: src/fr-window.c
+msgid "Close"
+msgstr "إغلاق"
+
+#: src/fr-window.c
+msgid "Open an archive with the Open button, or drag files onto the window. Double-click a folder to browse inside it; the \"..\" row goes up one level. Use the main menu to extract, add, delete or test files. Press Ctrl+F to search."
+msgstr "افتح أرشيفًا باستخدام زر الفتح، أو اسحب الملفات إلى النافذة. انقر نقرًا مزدوجًا على مجلد لتصفحه؛ وينقلك صف «..» إلى الأعلى بمستوى واحد. استخدم القائمة الرئيسية لاستخراج الملفات أو إضافتها أو حذفها أو اختبار سلامتها. اضغط Ctrl+F للبحث."

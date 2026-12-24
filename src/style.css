@@ -8,12 +8,6 @@
  * The only overrides below are layout metrics that have no class.
  */
 
-/* Sidebar action tiles (Open / Extract / Delete / Archive):
- * roomy padding around the icon-over-label stack. */
-.sidebar-action {
-  padding: 6px 10px;
-}
-
 /* File list rows (built by the GtkListView factory in C). */
 .file-row {
   padding: 6px 12px;

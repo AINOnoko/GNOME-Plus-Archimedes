@@ -367,12 +367,16 @@ sort_column_changed (GObject    *object,
                            ? "descending" : "ascending");
 }
 
+static void update_parent_entry (FrWindow *self);
+
 void
 fr_window_filter_changed (FrWindow *self)
 {
   if (self->custom_filter != NULL)
     gtk_filter_changed (GTK_FILTER (self->custom_filter),
                         GTK_FILTER_CHANGE_DIFFERENT);
+  /* Keep the ".." row in sync on every navigation/search change. */
+  update_parent_entry (self);
   fr_window_update_visible_state (self);
 }
 
@@ -845,7 +849,6 @@ make_column (FrWindow    *self,
   return column;
 }
 
-
 static void
 list_activated (GtkListView *list_view,
                 guint        position,
@@ -1083,6 +1086,11 @@ fr_window_update_visible_state (FrWindow *self)
     }
 
   if (count > 0)
+    gtk_stack_set_visible_child_name (self->main_stack, "list");
+  else if (self->current_path != NULL && self->current_path[0] != '\0')
+    /* In a subfolder the ".." row is always present in the list (it
+     * bypasses the filter), so keep the list page visible even when
+     * nothing matches: the user can still go up one level. */
     gtk_stack_set_visible_child_name (self->main_stack, "list");
   else if (self->search_query != NULL && self->search_query[0] != '\0')
     gtk_stack_set_visible_child_name (self->main_stack, "no-results");
@@ -1687,6 +1695,49 @@ act_about (GSimpleAction *action, GVariant *parameter, gpointer user_data)
   adw_dialog_present (ADW_DIALOG (dialog), GTK_WIDGET (user_data));
 }
 
+static void
+act_help (GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+  FrWindow *self = FR_WINDOW (user_data);
+  GAppInfo *help_app;
+  GError *error = NULL;
+  gboolean launched = FALSE;
+
+  (void) action; (void) parameter;
+
+  /* Standard GNOME help URI. When no help viewer is installed this
+   * fails, and we fall back to a short usage dialog. */
+  help_app = g_app_info_get_default_for_uri_scheme ("help");
+  if (help_app != NULL)
+    {
+      GList *uris = g_list_append (NULL,
+                                   (gpointer) "help:org.gnome.Archimedes");
+
+      launched = g_app_info_launch_uris (help_app, uris, NULL, &error);
+      g_list_free (uris);
+      g_object_unref (help_app);
+    }
+
+  if (!launched)
+    {
+      AdwDialog *dialog;
+
+      g_clear_error (&error);
+
+      dialog = adw_alert_dialog_new (
+                 _("Archimedes Help"),
+                 _("Open an archive with the Open button, or drag files onto the "
+                   "window. Double-click a folder to browse inside it; the \"..\" row "
+                   "goes up one level. Use the main menu to extract, add, delete or "
+                   "test files. Press Ctrl+F to search."));
+      adw_alert_dialog_add_response (ADW_ALERT_DIALOG (dialog),
+                                     "close", _("Close"));
+      adw_alert_dialog_set_default_response (ADW_ALERT_DIALOG (dialog),
+                                             "close");
+      adw_dialog_present (dialog, GTK_WIDGET (self));
+    }
+}
+
 /* Sort actions (stateful, backed by GSettings) ---------------------- */
 
 static void
@@ -1804,13 +1855,14 @@ build_primary_menu (void)
   g_menu_append_item (section, menu_item (_("New Archive"), "win.new"));
   g_menu_append_item (section, menu_item (_("Open…"), "win.open"));
   g_menu_append_item (section, menu_item (_("Save Archive As…"), "win.save-as"));
+  g_menu_append_item (section, menu_item (_("Add Files…"), "win.add-files"));
   g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
   g_object_unref (section);
 
   /* Edit / archive operations */
   section = g_menu_new ();
-  g_menu_append_item (section, menu_item (_("Add Files…"), "win.add-files"));
   g_menu_append_item (section, menu_item (_("Extract…"), "win.extract"));
+  g_menu_append_item (section, menu_item (_("Delete"), "win.delete"));
   g_menu_append_item (section, menu_item (_("Test Integrity"), "win.test"));
   g_menu_append_item (section, menu_item (_("Properties"), "win.properties"));
   g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
@@ -1834,6 +1886,7 @@ build_primary_menu (void)
   section = g_menu_new ();
   g_menu_append_item (section, menu_item (_("Preferences"), "win.preferences"));
   g_menu_append_item (section, menu_item (_("Keyboard Shortcuts"), "win.shortcuts"));
+  g_menu_append_item (section, menu_item (_("Help"), "win.help"));
   g_menu_append_item (section, menu_item (_("About Archimedes"), "win.about"));
   g_menu_append_item (section, menu_item (_("Quit"), "app.quit"));
   g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
@@ -1873,66 +1926,6 @@ drop_handler (GtkDropTarget *target,
 /* ------------------------------------------------------------------ */
 /* UI construction                                                    */
 
-static void
-set_sidebar_visible (FrWindow *self, gboolean visible)
-{
-  self->sidebar_visible = visible;
-
-  if (self->sidebar_revealer != NULL)
-    gtk_revealer_set_reveal_child (self->sidebar_revealer, visible);
-
-  if (self->sidebar_toggle != NULL &&
-      gtk_toggle_button_get_active (self->sidebar_toggle) != visible)
-    {
-      g_signal_handler_block (self->sidebar_toggle,
-                              self->sidebar_toggle_handler);
-      gtk_toggle_button_set_active (self->sidebar_toggle, visible);
-      g_signal_handler_unblock (self->sidebar_toggle,
-                                self->sidebar_toggle_handler);
-    }
-}
-
-static void
-sidebar_toggled (GtkToggleButton *button, gpointer user_data)
-{
-  FrWindow *self = user_data;
-
-  set_sidebar_visible (self, gtk_toggle_button_get_active (button));
-}
-
-static void
-narrow_breakpoint_apply (AdwBreakpoint *breakpoint,
-                         gpointer       user_data)
-{
-  FrWindow *self = FR_WINDOW (user_data);
-
-  (void) breakpoint;
-  self->sidebar_in_narrow = TRUE;
-
-  /* Narrow window: the sidebar is hidden automatically (like in
-   * Nautilus) and the toggle button appears in the header bar so
-   * the sidebar can be brought back on demand. */
-  if (self->sidebar_toggle != NULL)
-    gtk_widget_set_visible (GTK_WIDGET (self->sidebar_toggle), TRUE);
-  set_sidebar_visible (self, FALSE);
-}
-
-static void
-narrow_breakpoint_unapply (AdwBreakpoint *breakpoint,
-                           gpointer       user_data)
-{
-  FrWindow *self = FR_WINDOW (user_data);
-
-  (void) breakpoint;
-  self->sidebar_in_narrow = FALSE;
-
-  /* Wide window: the sidebar is always shown and the toggle
-   * button goes away again. */
-  if (self->sidebar_toggle != NULL)
-    gtk_widget_set_visible (GTK_WIDGET (self->sidebar_toggle), FALSE);
-  set_sidebar_visible (self, TRUE);
-}
-
 static GtkWidget *
 icon_button (const gchar *icon_name,
              const gchar *action_name,
@@ -1946,150 +1939,19 @@ icon_button (const gchar *icon_name,
   return GTK_WIDGET (button);
 }
 
-static GtkWidget *
-sidebar_button (const gchar *icon_name,
-                const gchar *label,
-                const gchar *action_name)
-{
-  GtkButton *button = GTK_BUTTON (gtk_button_new ());
-  GtkBox *box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12));
-  GtkWidget *image = gtk_image_new_from_icon_name (icon_name);
-  GtkWidget *label_widget = gtk_label_new (label);
-
-  gtk_image_set_pixel_size (GTK_IMAGE (image), 18);
-  gtk_widget_set_valign (image, GTK_ALIGN_CENTER);
-  gtk_label_set_xalign (GTK_LABEL (label_widget), 0.0);
-  gtk_box_append (box, image);
-  gtk_box_append (box, label_widget);
-  gtk_button_set_child (button, GTK_WIDGET (box));
-  gtk_widget_add_css_class (GTK_WIDGET (button), "flat");
-  gtk_widget_add_css_class (GTK_WIDGET (button), "sidebar-action");
-  if (action_name != NULL)
-    g_object_set (button, "action-name", action_name, NULL);
-  return GTK_WIDGET (button);
-}
-
-
 static void
 build_ui (FrWindow *self)
 {
   AdwToolbarView *toolbar;
-  AdwToolbarView *sidebar_toolbar;
   AdwHeaderBar *header;
   GtkBox *root;
   GtkBox *bottom_bar, *selection_box, *progress_box;
   GtkStack *stack;
-  AdwBreakpointBin *bin;
-  AdwBreakpoint *breakpoint;
-  GtkWidget *scroller;
 
   toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
 
-  /* Sidebar -------------------------------------------------------- */
-  sidebar_toolbar = ADW_TOOLBAR_VIEW (adw_toolbar_view_new ());
-  {
-    AdwHeaderBar *sidebar_header;
-    GtkBox *sidebar_box;
-    GtkWidget *scroller;
-    GtkMenuButton *menu_button;
-
-    sidebar_header = ADW_HEADER_BAR (adw_header_bar_new ());
-    adw_header_bar_set_show_start_title_buttons (sidebar_header, FALSE);
-    adw_header_bar_set_show_end_title_buttons (sidebar_header, FALSE);
-    adw_header_bar_set_show_back_button (sidebar_header, FALSE);
-    self->title_widget = ADW_WINDOW_TITLE (
-                           adw_window_title_new (_("Archimedes"), NULL));
-    adw_header_bar_set_title_widget (sidebar_header,
-                                     GTK_WIDGET (self->title_widget));
-
-    self->search_button = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
-    gtk_button_set_icon_name (GTK_BUTTON (self->search_button),
-                              "system-search-symbolic");
-    gtk_widget_set_tooltip_text (GTK_WIDGET (self->search_button),
-                                 _("Find (Ctrl+F)"));
-    g_signal_connect (self->search_button, "toggled",
-                      G_CALLBACK (search_toggled), self);
-    adw_header_bar_pack_start (sidebar_header,
-                               GTK_WIDGET (self->search_button));
-
-    menu_button = GTK_MENU_BUTTON (gtk_menu_button_new ());
-    gtk_menu_button_set_icon_name (menu_button, "open-menu-symbolic");
-    gtk_menu_button_set_menu_model (menu_button,
-                                    G_MENU_MODEL (build_primary_menu ()));
-    gtk_widget_set_tooltip_text (GTK_WIDGET (menu_button),
-                                 _("Main Menu"));
-    adw_header_bar_pack_end (sidebar_header, GTK_WIDGET (menu_button));
-
-    adw_toolbar_view_add_top_bar (sidebar_toolbar,
-                                  GTK_WIDGET (sidebar_header));
-
-    sidebar_box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 12));
-    gtk_widget_set_margin_start (GTK_WIDGET (sidebar_box), 12);
-    gtk_widget_set_margin_end (GTK_WIDGET (sidebar_box), 12);
-    gtk_widget_set_margin_top (GTK_WIDGET (sidebar_box), 12);
-    gtk_widget_set_margin_bottom (GTK_WIDGET (sidebar_box), 12);
-
-    {
-      GtkBox *actions_box =
-        GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 2));
-
-      gtk_box_append (actions_box,
-                      sidebar_button ("list-add-symbolic", _("Open"),
-                                      "win.open"));
-      gtk_box_append (actions_box,
-                      sidebar_button ("go-down-symbolic", _("Extract"),
-                                      "win.extract"));
-      gtk_box_append (actions_box,
-                      sidebar_button ("user-trash-symbolic", _("Delete"),
-                                      "win.delete"));
-      gtk_box_append (actions_box,
-                      sidebar_button ("document-save-as-symbolic",
-                                      _("Archive"), "win.save-as"));
-      gtk_box_append (sidebar_box, GTK_WIDGET (actions_box));
-    }
-
-    /* Comment section: visible only when the opened archive has one */
-    self->comment_section =
-      gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
-    gtk_box_append (GTK_BOX (self->comment_section),
-                    gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
-    self->comment_label = GTK_LABEL (gtk_label_new (NULL));
-    gtk_widget_add_css_class (GTK_WIDGET (self->comment_label),
-                              "dim-label");
-    gtk_label_set_xalign (self->comment_label, 0.0);
-    gtk_label_set_wrap (self->comment_label, TRUE);
-    gtk_box_append (GTK_BOX (self->comment_section),
-                    GTK_WIDGET (self->comment_label));
-    gtk_widget_set_visible (self->comment_section, FALSE);
-    gtk_box_append (sidebar_box, self->comment_section);
-
-    scroller = gtk_scrolled_window_new ();
-    gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller),
-                                    GTK_POLICY_AUTOMATIC,
-                                    GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroller),
-                                   GTK_WIDGET (sidebar_box));
-    adw_toolbar_view_set_content (sidebar_toolbar, scroller);
-  }
-
   /* Content header bar --------------------------------------------- */
   header = ADW_HEADER_BAR (adw_header_bar_new ());
-
-  self->sidebar_visible = TRUE;
-
-  self->sidebar_toggle = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
-  gtk_button_set_icon_name (GTK_BUTTON (self->sidebar_toggle),
-                            "sidebar-show-symbolic");
-  gtk_toggle_button_set_active (self->sidebar_toggle, self->sidebar_visible);
-  gtk_widget_set_tooltip_text (GTK_WIDGET (self->sidebar_toggle),
-                               _("Toggle Sidebar"));
-  self->sidebar_toggle_handler =
-    g_signal_connect (self->sidebar_toggle, "toggled",
-                      G_CALLBACK (sidebar_toggled), self);
-  adw_header_bar_pack_start (header, GTK_WIDGET (self->sidebar_toggle));
-  /* Hidden by default: only shown in narrow windows, when the
-   * sidebar is auto-hidden (see narrow_breakpoint_apply). */
-  gtk_widget_set_visible (GTK_WIDGET (self->sidebar_toggle), FALSE);
 
   self->back_button = GTK_BUTTON (icon_button ("go-previous-symbolic",
                                                "win.back", _("Back")));
@@ -2098,6 +1960,22 @@ build_ui (FrWindow *self)
                                                   _("Forward")));
   adw_header_bar_pack_start (header, GTK_WIDGET (self->back_button));
   adw_header_bar_pack_start (header, GTK_WIDGET (self->forward_button));
+
+  {
+    GtkWidget *open_button =
+      icon_button ("folder-open-symbolic", "win.open", _("Open…"));
+
+    adw_header_bar_pack_start (header, open_button);
+  }
+
+  self->search_button = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
+  gtk_button_set_icon_name (GTK_BUTTON (self->search_button),
+                            "system-search-symbolic");
+  gtk_widget_set_tooltip_text (GTK_WIDGET (self->search_button),
+                               _("Find (Ctrl+F)"));
+  g_signal_connect (self->search_button, "toggled",
+                    G_CALLBACK (search_toggled), self);
+  adw_header_bar_pack_start (header, GTK_WIDGET (self->search_button));
 
   /* Location field with its menu button, used as the header title */
   {
@@ -2148,20 +2026,20 @@ build_ui (FrWindow *self)
     adw_header_bar_set_title_widget (header, GTK_WIDGET (path_box));
   }
 
-  self->add_button = GTK_BUTTON (icon_button ("folder-open-symbolic",
+  self->add_button = GTK_BUTTON (icon_button ("list-add-symbolic",
                                               "win.add-files",
                                               _("Add Files…")));
 
   {
-    GtkMenuButton *sort_button = GTK_MENU_BUTTON (gtk_menu_button_new ());
+    GtkMenuButton *menu_button = GTK_MENU_BUTTON (gtk_menu_button_new ());
 
-    gtk_menu_button_set_icon_name (sort_button, "view-grid-symbolic");
-    gtk_menu_button_set_menu_model (sort_button,
-                                    G_MENU_MODEL (build_sort_menu_model ()));
-    gtk_widget_set_tooltip_text (GTK_WIDGET (sort_button), _("Sort By"));
-    /* pack_end works towards the centre: pack sort first so the
-     * visual order is [folder] [grid] [window controls]. */
-    adw_header_bar_pack_end (header, GTK_WIDGET (sort_button));
+    gtk_menu_button_set_icon_name (menu_button, "open-menu-symbolic");
+    gtk_menu_button_set_menu_model (menu_button,
+                                    G_MENU_MODEL (build_primary_menu ()));
+    gtk_widget_set_tooltip_text (GTK_WIDGET (menu_button), _("Main Menu"));
+    /* pack_end works towards the centre: pack the menu first so
+     * the visual order is [add] [menu] [window controls]. */
+    adw_header_bar_pack_end (header, GTK_WIDGET (menu_button));
   }
   adw_header_bar_pack_end (header, GTK_WIDGET (self->add_button));
 
@@ -2184,6 +2062,23 @@ build_ui (FrWindow *self)
                     G_CALLBACK (search_stop), self);
   gtk_box_append (root, GTK_WIDGET (self->search_bar));
 
+  /* Comment section: visible only when the opened archive has one */
+  self->comment_section =
+    gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+  gtk_widget_set_margin_start (GTK_WIDGET (self->comment_section), 12);
+  gtk_widget_set_margin_end (GTK_WIDGET (self->comment_section), 12);
+  gtk_widget_set_margin_top (GTK_WIDGET (self->comment_section), 12);
+  gtk_box_append (GTK_BOX (self->comment_section),
+                  gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
+  self->comment_label = GTK_LABEL (gtk_label_new (NULL));
+  gtk_widget_add_css_class (GTK_WIDGET (self->comment_label),
+                            "dim-label");
+  gtk_label_set_xalign (self->comment_label, 0.0);
+  gtk_label_set_wrap (self->comment_label, TRUE);
+  gtk_box_append (GTK_BOX (self->comment_section),
+                  GTK_WIDGET (self->comment_label));
+  gtk_widget_set_visible (self->comment_section, FALSE);
+  gtk_box_append (root, self->comment_section);
 
   /* Models: store -> filter -> sort -> flatten(.., sorted) -> selection -> column view.
    * The column view owns the sorter; the sort model must use it so
@@ -2299,12 +2194,16 @@ build_ui (FrWindow *self)
   }
 
   /* File list page */
-  scroller = gtk_scrolled_window_new ();
-  gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller),
-                                  GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroller),
-                                 GTK_WIDGET (self->list_view));
-  gtk_stack_add_named (stack, GTK_WIDGET (scroller), "list");
+  {
+    GtkWidget *scroller = gtk_scrolled_window_new ();
+
+    gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller),
+                                    GTK_POLICY_AUTOMATIC,
+                                    GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroller),
+                                   GTK_WIDGET (self->list_view));
+    gtk_stack_add_named (stack, GTK_WIDGET (scroller), "list");
+  }
 
   /* Loading page */
   {
@@ -2411,44 +2310,10 @@ build_ui (FrWindow *self)
   gtk_box_append (bottom_bar, GTK_WIDGET (self->bottom_stack));
   adw_toolbar_view_add_bottom_bar (toolbar, GTK_WIDGET (bottom_bar));
 
-  /* Sidebar + content side by side; the sidebar hides adaptively */
-  {
-    GtkBox *main_box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0));
-    GtkBox *sidebar_pane = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0));
-
-    gtk_widget_set_hexpand (GTK_WIDGET (toolbar), TRUE);
-    gtk_widget_set_size_request (GTK_WIDGET (sidebar_toolbar), 260, -1);
-    gtk_box_append (sidebar_pane, GTK_WIDGET (sidebar_toolbar));
-    gtk_box_append (sidebar_pane,
-                    gtk_separator_new (GTK_ORIENTATION_VERTICAL));
-
-    self->sidebar_revealer = GTK_REVEALER (gtk_revealer_new ());
-    gtk_revealer_set_transition_type (
-      self->sidebar_revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
-    gtk_revealer_set_transition_duration (self->sidebar_revealer, 200);
-    gtk_revealer_set_child (self->sidebar_revealer,
-                            GTK_WIDGET (sidebar_pane));
-    gtk_revealer_set_reveal_child (self->sidebar_revealer,
-                                   self->sidebar_visible);
-
-    gtk_box_append (main_box, GTK_WIDGET (self->sidebar_revealer));
-    gtk_box_append (main_box, GTK_WIDGET (toolbar));
-
-    bin = ADW_BREAKPOINT_BIN (adw_breakpoint_bin_new ());
-    gtk_widget_set_size_request (GTK_WIDGET (bin), 320, 240);
-    adw_breakpoint_bin_set_child (bin, GTK_WIDGET (main_box));
-  }
-
-  breakpoint = adw_breakpoint_new (
-                 adw_breakpoint_condition_parse ("max-width: 720px"));
-  g_signal_connect (breakpoint, "apply",
-                    G_CALLBACK (narrow_breakpoint_apply), self);
-  g_signal_connect (breakpoint, "unapply",
-                    G_CALLBACK (narrow_breakpoint_unapply), self);
-  adw_breakpoint_bin_add_breakpoint (bin, breakpoint);
+  gtk_widget_set_size_request (GTK_WIDGET (toolbar), 320, 240);
 
   adw_application_window_set_content (ADW_APPLICATION_WINDOW (self),
-                                      GTK_WIDGET (bin));
+                                      GTK_WIDGET (toolbar));
 }
 
 /* ------------------------------------------------------------------ */
@@ -2508,6 +2373,7 @@ static const GActionEntry window_actions[] = {
   { "properties",     act_properties },
   { "preferences",    act_preferences },
   { "shortcuts",      act_shortcuts },
+  { "help",           act_help },
   { "about",          act_about },
 };
 

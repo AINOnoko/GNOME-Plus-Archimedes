@@ -825,3 +825,19 @@ msgstr "Закрыть архив"
 #: src/fr-dialogs.c:1156
 msgid "Find"
 msgstr "Найти"
+
+#: src/fr-window.c
+msgid "Help"
+msgstr "Справка"
+
+#: src/fr-window.c
+msgid "Archimedes Help"
+msgstr "Справка Archimedes"
+
+#: src/fr-window.c
+msgid "Close"
+msgstr "Закрыть"
+
+#: src/fr-window.c
+msgid "Open an archive with the Open button, or drag files onto the window. Double-click a folder to browse inside it; the \"..\" row goes up one level. Use the main menu to extract, add, delete or test files. Press Ctrl+F to search."
+msgstr "Откройте архив кнопкой «Открыть» или перетащите файлы в окно. Дважды щёлкните папку, чтобы войти в неё; строка «..» поднимает на уровень выше. В главном меню можно извлекать, добавлять, удалять файлы и проверять целостность. Нажмите Ctrl+F для поиска."

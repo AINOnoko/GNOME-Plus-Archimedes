@@ -822,3 +822,19 @@ msgstr "Fermer l’archive"
 #: src/fr-dialogs.c:1156
 msgid "Find"
 msgstr "Rechercher"
+
+#: src/fr-window.c
+msgid "Help"
+msgstr "Aide"
+
+#: src/fr-window.c
+msgid "Archimedes Help"
+msgstr "Aide d'Archimedes"
+
+#: src/fr-window.c
+msgid "Close"
+msgstr "Fermer"
+
+#: src/fr-window.c
+msgid "Open an archive with the Open button, or drag files onto the window. Double-click a folder to browse inside it; the \"..\" row goes up one level. Use the main menu to extract, add, delete or test files. Press Ctrl+F to search."
+msgstr "Ouvrez une archive avec le bouton Ouvrir, ou glissez des fichiers sur la fenêtre. Double-cliquez sur un dossier pour y entrer ; la ligne « .. » remonte d'un niveau. Le menu principal permet d'extraire, d'ajouter, de supprimer des fichiers et de vérifier l'intégrité. Appuyez sur Ctrl+F pour rechercher."
