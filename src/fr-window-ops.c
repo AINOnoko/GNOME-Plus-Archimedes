@@ -1573,7 +1573,7 @@ fr_window_act_delete (GSimpleAction *action,
     {
       AdwAlertDialog *dialog;
       gchar *body = g_strdup_printf (
-        ngettext ("Are you sure you want to delete this file from the archive?",
+        ngettext ("Are you sure you want to delete %u file from the archive?",
                   "Are you sure you want to delete these %u files from the archive?",
                   (unsigned) files->len),
         (unsigned) files->len);

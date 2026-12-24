@@ -1,0 +1,631 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: file-roller-gtk4 1.0.0\n"
+"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/file-roller/-/issues\n"
+"POT-Creation-Date: 2026-12-24 06:04+0000\n"
+"PO-Revision-Date: 2026-12-24 06:04+0000\n"
+"Last-Translator: File Roller 4 contributors\n"
+"Language-Team: العربية\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5);\n"
+
+msgid "Create a new archive"
+msgstr "إنشاء أرشيف جديد"
+
+msgid "ZIP archive (.zip)"
+msgstr "أرشيف ZIP (.zip)"
+
+msgid "7z archive (.7z)"
+msgstr "أرشيف 7z (.7z)"
+
+msgid "Tar archive (.tar)"
+msgstr "أرشيف Tar (.tar)"
+
+msgid "Tar with gzip (.tar.gz)"
+msgstr "أرشيف Tar مع gzip (.tar.gz)"
+
+msgid "Tar with xz (.tar.xz)"
+msgstr "أرشيف Tar مع xz (.tar.xz)"
+
+msgid "Tar with bzip2 (.tar.bz2)"
+msgstr "أرشيف Tar مع bzip2 (.tar.bz2)"
+
+msgid "Tar with zstd (.tar.zst)"
+msgstr "أرشيف Tar مع zstd (.tar.zst)"
+
+msgid "Tar with lz4 (.tar.lz4)"
+msgstr "أرشيف Tar مع lz4 (.tar.lz4)"
+
+msgid "Operation cancelled"
+msgstr "تم إلغاء العملية"
+
+msgid "Could not open the archive"
+msgstr "تعذر فتح الأرشيف"
+
+msgid "The archive is damaged"
+msgstr "الأرشيف تالف"
+
+msgid "This archive format can only be read"
+msgstr "تنسيق الأرشيف هذا للقراءة فقط"
+
+msgid "Could not create the archive"
+msgstr "تعذر إنشاء الأرشيف"
+
+#, c-format
+msgid "Could not create link “%s”"
+msgstr "تعذر إنشاء الرابط «%s»"
+
+#, c-format
+msgid "Could not write “%s”: %s"
+msgstr "تعذر كتابة «%s»: %s"
+
+msgid "Error while extracting the archive"
+msgstr "حدث خطأ أثناء استخراج الأرشيف"
+
+msgid "Could not write the archive"
+msgstr "تعذر كتابة الأرشيف"
+
+msgid "This archive format cannot be modified"
+msgstr "لا يمكن تعديل تنسيق الأرشيف هذا"
+
+#, c-format
+msgid "Could not create a temporary file: %s"
+msgstr "تعذر إنشاء ملف مؤقت: %s"
+
+msgid "Error while reading the archive"
+msgstr "حدث خطأ أثناء قراءة الأرشيف"
+
+#, c-format
+msgid "Could not replace the archive: %s"
+msgstr "تعذر استبدال الأرشيف: %s"
+
+msgid "A password is needed to test this archive"
+msgstr "مطلوب كلمة مرور لاختبار هذا الأرشيف"
+
+msgid "Select Destination Folder"
+msgstr "اختيار مجلد الوجهة"
+
+msgid "_Select"
+msgstr "_اختيار"
+
+msgid "Choose a destination folder"
+msgstr "اختر مجلد الوجهة"
+
+msgid "Ask for each file"
+msgstr "السؤال عن كل ملف"
+
+msgid "Overwrite"
+msgstr "استبدال"
+
+msgid "Rename"
+msgstr "إعادة تسمية"
+
+msgid "Skip"
+msgstr "تخطي"
+
+msgid "Extract Archive"
+msgstr "استخراج الأرشيف"
+
+msgid "Destination Folder"
+msgstr "مجلد الوجهة"
+
+msgid "Extract to"
+msgstr "استخراج إلى"
+
+msgid "_Select…"
+msgstr "_اختيار…"
+
+msgid "Files"
+msgstr "الملفات"
+
+msgid "All Files"
+msgstr "كل الملفات"
+
+msgid "Selected Files Only"
+msgstr "الملفات المحددة فقط"
+
+msgid "Options"
+msgstr "الخيارات"
+
+msgid "Keep Folder Structure"
+msgstr "الحفاظ على بنية المجلدات"
+
+msgid "When a File Already Exists"
+msgstr "عند وجود ملف بالفعل"
+
+msgid "Encryption"
+msgstr "التشفير"
+
+msgid "Password"
+msgstr "كلمة المرور"
+
+msgid "_Cancel"
+msgstr "_إلغاء"
+
+msgid "_Extract"
+msgstr "_استخراج"
+
+msgid "Please enter a password"
+msgstr "يرجى إدخال كلمة مرور"
+
+msgid "The passwords do not match"
+msgstr "كلمتا المرور غير متطابقتين"
+
+msgid "Archive Options"
+msgstr "خيارات الأرشيف"
+
+msgid "Archive"
+msgstr "الأرشيف"
+
+msgid "Format"
+msgstr "التنسيق"
+
+msgid "Compression Level"
+msgstr "مستوى الضغط"
+
+msgid "Password Protect"
+msgstr "الحماية بكلمة مرور"
+
+msgid "Confirm Password"
+msgstr "تأكيد كلمة المرور"
+
+msgid "_Create"
+msgstr "_إنشاء"
+
+msgid "Password Required"
+msgstr "كلمة المرور مطلوبة"
+
+#, c-format
+msgid "Enter the password for the archive “%s”:"
+msgstr "أدخل كلمة مرور الأرشيف «%s»:"
+
+msgid "Enter the archive password:"
+msgstr "أدخل كلمة مرور الأرشيف:"
+
+msgid "_Unlock"
+msgstr "_فتح القفل"
+
+msgid "A file with the same name already exists"
+msgstr "يوجد ملف بنفس الاسم بالفعل"
+
+msgid "_Skip"
+msgstr "_تخطي"
+
+msgid "Skip _All"
+msgstr "تخطي _الكل"
+
+msgid "_Rename"
+msgstr "_إعادة تسمية"
+
+msgid "Rename _All"
+msgstr "إعادة تسمية _الكل"
+
+msgid "_Overwrite"
+msgstr "_استبدال"
+
+msgid "Overwrite _All"
+msgstr "استبدال _الكل"
+
+msgid "_Close"
+msgstr "_إغلاق"
+
+msgid "Error"
+msgstr "خطأ"
+
+msgid "Information"
+msgstr "معلومات"
+
+msgid "Properties"
+msgstr "الخصائص"
+
+msgid "Name"
+msgstr "الاسم"
+
+msgid "Location"
+msgstr "الموقع"
+
+msgid "Size on Disk"
+msgstr "الحجم على القرص"
+
+msgid "Encrypted"
+msgstr "مشفر"
+
+msgid "Yes"
+msgstr "نعم"
+
+msgid "No"
+msgstr "لا"
+
+msgid "Writable"
+msgstr "قابل للكتابة"
+
+msgid "Contents"
+msgstr "المحتوى"
+
+msgid "Files and Folders"
+msgstr "الملفات والمجلدات"
+
+msgid "Uncompressed Size"
+msgstr "الحجم غير المضغوط"
+
+#, c-format
+msgid "%.0f%% of the original size"
+msgstr "%.0f%% من الحجم الأصلي"
+
+msgid "—"
+msgstr "—"
+
+msgid "Compressed Size"
+msgstr "الحجم المضغوط"
+
+msgid "Size"
+msgstr "الحجم"
+
+msgid "Modified"
+msgstr "آخر تعديل"
+
+msgid "Path"
+msgstr "المسار"
+
+msgid "Ascending"
+msgstr "تصاعدي"
+
+msgid "Descending"
+msgstr "تنازلي"
+
+msgid "Preferences"
+msgstr "التفضيلات"
+
+msgid "Creating Archives"
+msgstr "إنشاء الأرشيفات"
+
+msgid "Default Format"
+msgstr "التنسيق الافتراضي"
+
+msgid "Extracting Archives"
+msgstr "استخراج الأرشيفات"
+
+msgid "Viewing"
+msgstr "العرض"
+
+msgid "Sort By"
+msgstr "الفرز حسب"
+
+msgid "Sort Order"
+msgstr "ترتيب الفرز"
+
+msgid "Add Opened Archives to Recent Files"
+msgstr "إضافة الأرشيفات المفتوحة إلى الملفات الحديثة"
+
+msgid "Ask Before Deleting Files"
+msgstr "السؤال قبل حذف الملفات"
+
+msgid "Keyboard Shortcuts"
+msgstr "اختصارات لوحة المفاتيح"
+
+msgid "New Archive"
+msgstr "أرشيف جديد"
+
+msgid "Open Archive"
+msgstr "فتح أرشيف"
+
+msgid "Save Archive As"
+msgstr "حفظ الأرشيف باسم"
+
+msgid "Close Archive"
+msgstr "إغلاق الأرشيف"
+
+msgid "Quit"
+msgstr "إنهاء"
+
+msgid "Extract"
+msgstr "استخراج"
+
+msgid "Add Files"
+msgstr "إضافة ملفات"
+
+msgid "Select All"
+msgstr "تحديد الكل"
+
+msgid "Find"
+msgstr "بحث"
+
+msgid "Stop Operation"
+msgstr "إيقاف العملية"
+
+msgid "Delete"
+msgstr "حذف"
+
+msgid "archive"
+msgstr "أرشيف"
+
+msgid "Archive formats"
+msgstr "تنسيقات الأرشيف"
+
+msgid "Archives"
+msgstr "الأرشيفات"
+
+msgid "Loading…"
+msgstr "جارٍ التحميل…"
+
+msgid "_Open"
+msgstr "_فتح"
+
+msgid "New archive created"
+msgstr "تم إنشاء أرشيف جديد"
+
+msgid "Creating…"
+msgstr "جارٍ الإنشاء…"
+
+msgid "Could not save the archive"
+msgstr "تعذر حفظ الأرشيف"
+
+msgid "Archive saved"
+msgstr "تم حفظ الأرشيف"
+
+msgid "Show in Files"
+msgstr "إظهار في الملفات"
+
+msgid "Saving archive…"
+msgstr "جارٍ حفظ الأرشيف…"
+
+msgid "_Save"
+msgstr "_حفظ"
+
+msgid "Files extracted"
+msgstr "تم استخراج الملفات"
+
+msgid "Extraction failed"
+msgstr "فشل الاستخراج"
+
+msgid "No files were extracted"
+msgstr "لم يتم استخراج أي ملفات"
+
+msgid "Extracting…"
+msgstr "جارٍ الاستخراج…"
+
+msgid "Extracting to remote locations is not supported"
+msgstr "لا يدعم الاستخراج إلى مواقع بعيدة"
+
+msgid "Files added"
+msgstr "تمت إضافة الملفات"
+
+msgid "Could not add files"
+msgstr "تعذر إضافة الملفات"
+
+msgid "Adding files…"
+msgstr "جارٍ إضافة الملفات…"
+
+msgid "_Add"
+msgstr "_إضافة"
+
+msgid "Could not delete files"
+msgstr "تعذر حذف الملفات"
+
+msgid "Files deleted"
+msgstr "تم حذف الملفات"
+
+msgid "Undo"
+msgstr "تراجع"
+
+msgid "Deleting…"
+msgstr "جارٍ الحذف…"
+
+#, c-format
+msgid "Are you sure you want to delete %u file from the archive?"
+msgid_plural ""
+"Are you sure you want to delete these %u files from the archive?"
+msgstr[0] "هل تريد حذف %u ملف من الأرشيف؟"
+msgstr[1] "هل تريد بالتأكيد حذف %u ملف من الأرشيف؟"
+msgstr[2] "هل تريد بالتأكيد حذف %u ملفين من الأرشيف؟"
+msgstr[3] "هل تريد بالتأكيد حذف %u ملفات من الأرشيف؟"
+msgstr[4] "هل تريد بالتأكيد حذف %u ملفًا من الأرشيف؟"
+msgstr[5] "هل تريد بالتأكيد حذف %u ملف من الأرشيف؟"
+
+msgid "Delete Files?"
+msgstr "حذف الملفات؟"
+
+msgid "_Delete"
+msgstr "_حذف"
+
+msgid "Could not restore the files"
+msgstr "تعذر استعادة الملفات"
+
+msgid "Files restored"
+msgstr "تمت استعادة الملفات"
+
+msgid "Restoring…"
+msgstr "جارٍ الاستعادة…"
+
+msgid "Renamed"
+msgstr "تمت إعادة التسمية"
+
+msgid "Could not rename the file"
+msgstr "تعذر إعادة تسمية الملف"
+
+msgid "Renaming…"
+msgstr "جارٍ إعادة التسمية…"
+
+msgid "The name cannot be empty"
+msgstr "لا يمكن أن يكون الاسم فارغًا"
+
+msgid "The name cannot contain slashes"
+msgstr "لا يمكن أن يحتوي الاسم على «/»"
+
+msgid "A file with that name already exists in this folder"
+msgstr "يوجد ملف بهذا الاسم بالفعل في هذا المجلد"
+
+msgid "New Name"
+msgstr "الاسم الجديد"
+
+msgid "Could not copy files"
+msgstr "تعذر نسخ الملفات"
+
+msgid "Files copied"
+msgstr "تم نسخ الملفات"
+
+msgid "Copying…"
+msgstr "جارٍ النسخ…"
+
+msgid "Could not cut files"
+msgstr "تعذر قص الملفات"
+
+msgid "Could not open the file"
+msgstr "تعذر فتح الملف"
+
+msgid "The archive is intact"
+msgstr "الأرشيف سليم"
+
+msgid "Archive test failed"
+msgstr "فشل اختبار الأرشيف"
+
+msgid "Testing archive…"
+msgstr "جارٍ اختبار الأرشيف…"
+
+msgid "Password required"
+msgstr "كلمة المرور مطلوبة"
+
+msgid "Open Folder"
+msgstr "فتح المجلد"
+
+msgid "Open"
+msgstr "فتح"
+
+msgid "Extract…"
+msgstr "استخراج…"
+
+msgid "Copy"
+msgstr "نسخ"
+
+msgid "Cut"
+msgstr "قص"
+
+msgid "Rename…"
+msgstr "إعادة تسمية…"
+
+msgid "File Roller"
+msgstr "File Roller"
+
+msgid "Archive Manager"
+msgstr "مدير الأرشيفات"
+
+msgid "Search results"
+msgstr "نتائج البحث"
+
+#, c-format
+msgid "%u file selected · %s"
+msgid_plural "%u files selected · %s"
+msgstr[0] "تم تحديد %u ملف · %s"
+msgstr[1] "تم تحديد %u ملف واحد · %s"
+msgstr[2] "تم تحديد %u ملفين · %s"
+msgstr[3] "تم تحديد %u ملفات · %s"
+msgstr[4] "تم تحديد %u ملفًا · %s"
+msgstr[5] "تم تحديد %u ملف · %s"
+
+#, c-format
+msgid "%u file · %s"
+msgid_plural "%u files · %s"
+msgstr[0] "%u ملف · %s"
+msgstr[1] "%u ملف واحد · %s"
+msgstr[2] "%u ملفان · %s"
+msgstr[3] "%u ملفات · %s"
+msgstr[4] "%u ملفًا · %s"
+msgstr[5] "%u ملف · %s"
+
+msgid "No archive opened"
+msgstr "لم يتم فتح أي أرشيف"
+
+msgid "Folder not found"
+msgstr "لم يتم العثور على المجلد"
+
+msgid "Could not reload the archive"
+msgstr "تعذر إعادة تحميل الأرشيف"
+
+msgid "The GNOME Project"
+msgstr "مشروع GNOME"
+
+msgid "Copyright © the File Roller authors"
+msgstr "© مؤلفو File Roller"
+
+msgid ""
+"Create and modify archives.\n"
+"GTK 4 / libadwaita port of File Roller."
+msgstr ""
+"إنشاء الأرشيفات وتعديلها.\n"
+"إصدار File Roller لـGTK 4 / libadwaita."
+
+msgid "Open…"
+msgstr "فتح…"
+
+msgid "Save Archive As…"
+msgstr "حفظ الأرشيف باسم…"
+
+msgid "Add Files…"
+msgstr "إضافة ملفات…"
+
+msgid "Test Integrity"
+msgstr "التحقق من السلامة"
+
+msgid "About File Roller"
+msgstr "حول File Roller"
+
+msgid "Back"
+msgstr "رجوع"
+
+msgid "Forward"
+msgstr "للأمام"
+
+msgid "Main Menu"
+msgstr "القائمة الرئيسية"
+
+msgid "Find (Ctrl+F)"
+msgstr "بحث (Ctrl+F)"
+
+msgid "Extract (Ctrl+E)"
+msgstr "استخراج (Ctrl+E)"
+
+msgid "Search files…"
+msgstr "بحث في الملفات…"
+
+msgid "Up one level"
+msgstr "مستوى أعلى"
+
+msgid "Folder path inside the archive…"
+msgstr "مسار المجلد داخل الأرشيف…"
+
+msgid "No Archive Opened"
+msgstr "لم يتم فتح أي أرشيف"
+
+msgid "Open an archive or create a new one to get started"
+msgstr "افتح أرشيفًا أو أنشئ أرشيفًا جديدًا للبدء"
+
+msgid "_Open…"
+msgstr "_فتح…"
+
+msgid "_New Archive"
+msgstr "_أرشيف جديد"
+
+msgid "Recent Archives"
+msgstr "الأرشيفات الحديثة"
+
+msgid "Loading archive…"
+msgstr "جارٍ تحميل الأرشيف…"
+
+msgid "Empty Folder"
+msgstr "مجلد فارغ"
+
+msgid "There are no files here"
+msgstr "لا توجد ملفات هنا"
+
+msgid "No Results Found"
+msgstr "لم يتم العثور على نتائج"
+
+msgid "No files match your search"
+msgstr "لا توجد ملفات مطابقة لبحثك"
+
+msgid "Clear Search"
+msgstr "مسح البحث"

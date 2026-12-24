@@ -1,0 +1,619 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: file-roller-gtk4 1.0.0\n"
+"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/file-roller/-/issues\n"
+"POT-Creation-Date: 2026-12-24 06:04+0000\n"
+"PO-Revision-Date: 2026-12-24 06:04+0000\n"
+"Last-Translator: File Roller 4 contributors\n"
+"Language-Team: Español\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Create a new archive"
+msgstr "Crear un archivo nuevo"
+
+msgid "ZIP archive (.zip)"
+msgstr "Archivo ZIP (.zip)"
+
+msgid "7z archive (.7z)"
+msgstr "Archivo 7z (.7z)"
+
+msgid "Tar archive (.tar)"
+msgstr "Archivo Tar (.tar)"
+
+msgid "Tar with gzip (.tar.gz)"
+msgstr "Tar con gzip (.tar.gz)"
+
+msgid "Tar with xz (.tar.xz)"
+msgstr "Tar con xz (.tar.xz)"
+
+msgid "Tar with bzip2 (.tar.bz2)"
+msgstr "Tar con bzip2 (.tar.bz2)"
+
+msgid "Tar with zstd (.tar.zst)"
+msgstr "Tar con zstd (.tar.zst)"
+
+msgid "Tar with lz4 (.tar.lz4)"
+msgstr "Tar con lz4 (.tar.lz4)"
+
+msgid "Operation cancelled"
+msgstr "Operación cancelada"
+
+msgid "Could not open the archive"
+msgstr "No se pudo abrir el archivo"
+
+msgid "The archive is damaged"
+msgstr "El archivo está dañado"
+
+msgid "This archive format can only be read"
+msgstr "Este formato de archivo es de solo lectura"
+
+msgid "Could not create the archive"
+msgstr "No se pudo crear el archivo"
+
+#, c-format
+msgid "Could not create link “%s”"
+msgstr "No se pudo crear el enlace «%s»"
+
+#, c-format
+msgid "Could not write “%s”: %s"
+msgstr "No se pudo escribir «%s»: %s"
+
+msgid "Error while extracting the archive"
+msgstr "Error al extraer el archivo"
+
+msgid "Could not write the archive"
+msgstr "No se pudo escribir el archivo"
+
+msgid "This archive format cannot be modified"
+msgstr "Este formato de archivo no se puede modificar"
+
+#, c-format
+msgid "Could not create a temporary file: %s"
+msgstr "No se pudo crear un archivo temporal: %s"
+
+msgid "Error while reading the archive"
+msgstr "Error al leer el archivo"
+
+#, c-format
+msgid "Could not replace the archive: %s"
+msgstr "No se pudo reemplazar el archivo: %s"
+
+msgid "A password is needed to test this archive"
+msgstr "Se necesita una contraseña para probar este archivo"
+
+msgid "Select Destination Folder"
+msgstr "Seleccionar carpeta de destino"
+
+msgid "_Select"
+msgstr "_Seleccionar"
+
+msgid "Choose a destination folder"
+msgstr "Elegir una carpeta de destino"
+
+msgid "Ask for each file"
+msgstr "Preguntar por cada archivo"
+
+msgid "Overwrite"
+msgstr "Sobrescribir"
+
+msgid "Rename"
+msgstr "Renombrar"
+
+msgid "Skip"
+msgstr "Omitir"
+
+msgid "Extract Archive"
+msgstr "Extraer el archivo"
+
+msgid "Destination Folder"
+msgstr "Carpeta de destino"
+
+msgid "Extract to"
+msgstr "Extraer en"
+
+msgid "_Select…"
+msgstr "_Seleccionar…"
+
+msgid "Files"
+msgstr "Archivos"
+
+msgid "All Files"
+msgstr "Todos los archivos"
+
+msgid "Selected Files Only"
+msgstr "Solo archivos seleccionados"
+
+msgid "Options"
+msgstr "Opciones"
+
+msgid "Keep Folder Structure"
+msgstr "Mantener estructura de carpetas"
+
+msgid "When a File Already Exists"
+msgstr "Cuando un archivo ya existe"
+
+msgid "Encryption"
+msgstr "Cifrado"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "_Cancel"
+msgstr "_Cancelar"
+
+msgid "_Extract"
+msgstr "_Extraer"
+
+msgid "Please enter a password"
+msgstr "Introduzca una contraseña"
+
+msgid "The passwords do not match"
+msgstr "Las contraseñas no coinciden"
+
+msgid "Archive Options"
+msgstr "Opciones del archivo"
+
+msgid "Archive"
+msgstr "Archivo"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Compression Level"
+msgstr "Nivel de compresión"
+
+msgid "Password Protect"
+msgstr "Proteger con contraseña"
+
+msgid "Confirm Password"
+msgstr "Confirmar contraseña"
+
+msgid "_Create"
+msgstr "_Crear"
+
+msgid "Password Required"
+msgstr "Se requiere contraseña"
+
+#, c-format
+msgid "Enter the password for the archive “%s”:"
+msgstr "Introduzca la contraseña del archivo «%s»:"
+
+msgid "Enter the archive password:"
+msgstr "Introduzca la contraseña del archivo:"
+
+msgid "_Unlock"
+msgstr "_Desbloquear"
+
+msgid "A file with the same name already exists"
+msgstr "Ya existe un archivo con el mismo nombre"
+
+msgid "_Skip"
+msgstr "_Omitir"
+
+msgid "Skip _All"
+msgstr "Omitir _todo"
+
+msgid "_Rename"
+msgstr "_Renombrar"
+
+msgid "Rename _All"
+msgstr "Renombrar _todo"
+
+msgid "_Overwrite"
+msgstr "_Sobrescribir"
+
+msgid "Overwrite _All"
+msgstr "Sobrescribir _todo"
+
+msgid "_Close"
+msgstr "_Cerrar"
+
+msgid "Error"
+msgstr "Error"
+
+msgid "Information"
+msgstr "Información"
+
+msgid "Properties"
+msgstr "Propiedades"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Location"
+msgstr "Ubicación"
+
+msgid "Size on Disk"
+msgstr "Tamaño en disco"
+
+msgid "Encrypted"
+msgstr "Cifrado"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "No"
+msgstr "No"
+
+msgid "Writable"
+msgstr "Escribible"
+
+msgid "Contents"
+msgstr "Contenido"
+
+msgid "Files and Folders"
+msgstr "Archivos y carpetas"
+
+msgid "Uncompressed Size"
+msgstr "Tamaño sin comprimir"
+
+#, c-format
+msgid "%.0f%% of the original size"
+msgstr "%.0f%% del tamaño original"
+
+msgid "—"
+msgstr "—"
+
+msgid "Compressed Size"
+msgstr "Tamaño comprimido"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Modified"
+msgstr "Modificado"
+
+msgid "Path"
+msgstr "Ruta"
+
+msgid "Ascending"
+msgstr "Ascendente"
+
+msgid "Descending"
+msgstr "Descendente"
+
+msgid "Preferences"
+msgstr "Preferencias"
+
+msgid "Creating Archives"
+msgstr "Creación de archivos"
+
+msgid "Default Format"
+msgstr "Formato predeterminado"
+
+msgid "Extracting Archives"
+msgstr "Extracción de archivos"
+
+msgid "Viewing"
+msgstr "Vista"
+
+msgid "Sort By"
+msgstr "Ordenar por"
+
+msgid "Sort Order"
+msgstr "Orden"
+
+msgid "Add Opened Archives to Recent Files"
+msgstr "Añadir los archivos abiertos a los recientes"
+
+msgid "Ask Before Deleting Files"
+msgstr "Preguntar antes de eliminar archivos"
+
+msgid "Keyboard Shortcuts"
+msgstr "Atajos de teclado"
+
+msgid "New Archive"
+msgstr "Archivo nuevo"
+
+msgid "Open Archive"
+msgstr "Abrir archivo"
+
+msgid "Save Archive As"
+msgstr "Guardar archivo como"
+
+msgid "Close Archive"
+msgstr "Cerrar archivo"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Extract"
+msgstr "Extraer"
+
+msgid "Add Files"
+msgstr "Añadir archivos"
+
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "Stop Operation"
+msgstr "Detener operación"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "archive"
+msgstr "archivo"
+
+msgid "Archive formats"
+msgstr "Formatos de archivo"
+
+msgid "Archives"
+msgstr "Archivos"
+
+msgid "Loading…"
+msgstr "Cargando…"
+
+msgid "_Open"
+msgstr "_Abrir"
+
+msgid "New archive created"
+msgstr "Archivo nuevo creado"
+
+msgid "Creating…"
+msgstr "Creando…"
+
+msgid "Could not save the archive"
+msgstr "No se pudo guardar el archivo"
+
+msgid "Archive saved"
+msgstr "Archivo guardado"
+
+msgid "Show in Files"
+msgstr "Mostrar en Archivos"
+
+msgid "Saving archive…"
+msgstr "Guardando archivo…"
+
+msgid "_Save"
+msgstr "_Guardar"
+
+msgid "Files extracted"
+msgstr "Archivos extraídos"
+
+msgid "Extraction failed"
+msgstr "La extracción falló"
+
+msgid "No files were extracted"
+msgstr "No se extrajo ningún archivo"
+
+msgid "Extracting…"
+msgstr "Extrayendo…"
+
+msgid "Extracting to remote locations is not supported"
+msgstr "La extracción en ubicaciones remotas no es compatible"
+
+msgid "Files added"
+msgstr "Archivos añadidos"
+
+msgid "Could not add files"
+msgstr "No se pudieron añadir archivos"
+
+msgid "Adding files…"
+msgstr "Añadiendo archivos…"
+
+msgid "_Add"
+msgstr "_Añadir"
+
+msgid "Could not delete files"
+msgstr "No se pudieron eliminar archivos"
+
+msgid "Files deleted"
+msgstr "Archivos eliminados"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Deleting…"
+msgstr "Eliminando…"
+
+#, c-format
+msgid "Are you sure you want to delete %u file from the archive?"
+msgid_plural ""
+"Are you sure you want to delete these %u files from the archive?"
+msgstr[0] "¿Seguro que quiere eliminar este %u archivo del archivo?"
+msgstr[1] "¿Seguro que quiere eliminar estos %u archivos del archivo?"
+
+msgid "Delete Files?"
+msgstr "¿Eliminar archivos?"
+
+msgid "_Delete"
+msgstr "_Eliminar"
+
+msgid "Could not restore the files"
+msgstr "No se pudieron restaurar los archivos"
+
+msgid "Files restored"
+msgstr "Archivos restaurados"
+
+msgid "Restoring…"
+msgstr "Restaurando…"
+
+msgid "Renamed"
+msgstr "Renombrado"
+
+msgid "Could not rename the file"
+msgstr "No se pudo renombrar el archivo"
+
+msgid "Renaming…"
+msgstr "Renombrando…"
+
+msgid "The name cannot be empty"
+msgstr "El nombre no puede estar vacío"
+
+msgid "The name cannot contain slashes"
+msgstr "El nombre no puede contener barras"
+
+msgid "A file with that name already exists in this folder"
+msgstr "Ya existe un archivo con ese nombre en esta carpeta"
+
+msgid "New Name"
+msgstr "Nombre nuevo"
+
+msgid "Could not copy files"
+msgstr "No se pudieron copiar archivos"
+
+msgid "Files copied"
+msgstr "Archivos copiados"
+
+msgid "Copying…"
+msgstr "Copiando…"
+
+msgid "Could not cut files"
+msgstr "No se pudieron cortar archivos"
+
+msgid "Could not open the file"
+msgstr "No se pudo abrir el archivo"
+
+msgid "The archive is intact"
+msgstr "El archivo está intacto"
+
+msgid "Archive test failed"
+msgstr "La comprobación del archivo falló"
+
+msgid "Testing archive…"
+msgstr "Comprobando archivo…"
+
+msgid "Password required"
+msgstr "Se requiere contraseña"
+
+msgid "Open Folder"
+msgstr "Abrir carpeta"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Extract…"
+msgstr "Extraer…"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Rename…"
+msgstr "Renombrar…"
+
+msgid "File Roller"
+msgstr "File Roller"
+
+msgid "Archive Manager"
+msgstr "Gestor de archivos"
+
+msgid "Search results"
+msgstr "Resultados de búsqueda"
+
+#, c-format
+msgid "%u file selected · %s"
+msgid_plural "%u files selected · %s"
+msgstr[0] "%u archivo seleccionado · %s"
+msgstr[1] "%u archivos seleccionados · %s"
+
+#, c-format
+msgid "%u file · %s"
+msgid_plural "%u files · %s"
+msgstr[0] "%u archivo · %s"
+msgstr[1] "%u archivos · %s"
+
+msgid "No archive opened"
+msgstr "Ningún archivo abierto"
+
+msgid "Folder not found"
+msgstr "Carpeta no encontrada"
+
+msgid "Could not reload the archive"
+msgstr "No se pudo recargar el archivo"
+
+msgid "The GNOME Project"
+msgstr "El proyecto GNOME"
+
+msgid "Copyright © the File Roller authors"
+msgstr "© Los autores de File Roller"
+
+msgid ""
+"Create and modify archives.\n"
+"GTK 4 / libadwaita port of File Roller."
+msgstr ""
+"Crear y modificar archivos.\n"
+"Versión de File Roller para GTK 4 / libadwaita."
+
+msgid "Open…"
+msgstr "Abrir…"
+
+msgid "Save Archive As…"
+msgstr "Guardar archivo como…"
+
+msgid "Add Files…"
+msgstr "Añadir archivos…"
+
+msgid "Test Integrity"
+msgstr "Comprobar integridad"
+
+msgid "About File Roller"
+msgstr "Acerca de File Roller"
+
+msgid "Back"
+msgstr "Atrás"
+
+msgid "Forward"
+msgstr "Adelante"
+
+msgid "Main Menu"
+msgstr "Menú principal"
+
+msgid "Find (Ctrl+F)"
+msgstr "Buscar (Ctrl+F)"
+
+msgid "Extract (Ctrl+E)"
+msgstr "Extraer (Ctrl+E)"
+
+msgid "Search files…"
+msgstr "Buscar archivos…"
+
+msgid "Up one level"
+msgstr "Subir un nivel"
+
+msgid "Folder path inside the archive…"
+msgstr "Ruta de la carpeta dentro del archivo…"
+
+msgid "No Archive Opened"
+msgstr "Ningún archivo abierto"
+
+msgid "Open an archive or create a new one to get started"
+msgstr "Abra un archivo o cree uno nuevo para empezar"
+
+msgid "_Open…"
+msgstr "_Abrir…"
+
+msgid "_New Archive"
+msgstr "_Archivo nuevo"
+
+msgid "Recent Archives"
+msgstr "Archivos recientes"
+
+msgid "Loading archive…"
+msgstr "Cargando archivo…"
+
+msgid "Empty Folder"
+msgstr "Carpeta vacía"
+
+msgid "There are no files here"
+msgstr "No hay archivos aquí"
+
+msgid "No Results Found"
+msgstr "No se encontraron resultados"
+
+msgid "No files match your search"
+msgstr "Ningún archivo coincide con su búsqueda"
+
+msgid "Clear Search"
+msgstr "Borrar búsqueda"

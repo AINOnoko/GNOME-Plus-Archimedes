@@ -1,0 +1,616 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: file-roller-gtk4 1.0.0\n"
+"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/file-roller/-/issues\n"
+"POT-Creation-Date: 2026-12-24 06:04+0000\n"
+"PO-Revision-Date: 2026-12-24 06:04+0000\n"
+"Last-Translator: File Roller 4 contributors\n"
+"Language-Team: 简体中文\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Create a new archive"
+msgstr "新建归档"
+
+msgid "ZIP archive (.zip)"
+msgstr "ZIP 归档 (.zip)"
+
+msgid "7z archive (.7z)"
+msgstr "7z 归档 (.7z)"
+
+msgid "Tar archive (.tar)"
+msgstr "Tar 归档 (.tar)"
+
+msgid "Tar with gzip (.tar.gz)"
+msgstr "Tar（gzip） (.tar.gz)"
+
+msgid "Tar with xz (.tar.xz)"
+msgstr "Tar（xz） (.tar.xz)"
+
+msgid "Tar with bzip2 (.tar.bz2)"
+msgstr "Tar（bzip2） (.tar.bz2)"
+
+msgid "Tar with zstd (.tar.zst)"
+msgstr "Tar（zstd） (.tar.zst)"
+
+msgid "Tar with lz4 (.tar.lz4)"
+msgstr "Tar（lz4） (.tar.lz4)"
+
+msgid "Operation cancelled"
+msgstr "操作已取消"
+
+msgid "Could not open the archive"
+msgstr "无法打开归档"
+
+msgid "The archive is damaged"
+msgstr "归档已损坏"
+
+msgid "This archive format can only be read"
+msgstr "此归档格式为只读"
+
+msgid "Could not create the archive"
+msgstr "无法创建归档"
+
+#, c-format
+msgid "Could not create link “%s”"
+msgstr "无法创建链接“%s”"
+
+#, c-format
+msgid "Could not write “%s”: %s"
+msgstr "无法写入“%s”：%s"
+
+msgid "Error while extracting the archive"
+msgstr "提取归档时出错"
+
+msgid "Could not write the archive"
+msgstr "无法写入归档"
+
+msgid "This archive format cannot be modified"
+msgstr "此归档格式无法修改"
+
+#, c-format
+msgid "Could not create a temporary file: %s"
+msgstr "无法创建临时文件：%s"
+
+msgid "Error while reading the archive"
+msgstr "读取归档时出错"
+
+#, c-format
+msgid "Could not replace the archive: %s"
+msgstr "无法替换归档：%s"
+
+msgid "A password is needed to test this archive"
+msgstr "测试此归档需要密码"
+
+msgid "Select Destination Folder"
+msgstr "选择目标文件夹"
+
+msgid "_Select"
+msgstr "_选择"
+
+msgid "Choose a destination folder"
+msgstr "选择目标文件夹"
+
+msgid "Ask for each file"
+msgstr "逐个询问"
+
+msgid "Overwrite"
+msgstr "覆盖"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "Skip"
+msgstr "跳过"
+
+msgid "Extract Archive"
+msgstr "提取归档"
+
+msgid "Destination Folder"
+msgstr "目标文件夹"
+
+msgid "Extract to"
+msgstr "提取到"
+
+msgid "_Select…"
+msgstr "_选择…"
+
+msgid "Files"
+msgstr "文件"
+
+msgid "All Files"
+msgstr "所有文件"
+
+msgid "Selected Files Only"
+msgstr "仅所选文件"
+
+msgid "Options"
+msgstr "选项"
+
+msgid "Keep Folder Structure"
+msgstr "保持文件夹结构"
+
+msgid "When a File Already Exists"
+msgstr "当文件已存在时"
+
+msgid "Encryption"
+msgstr "加密"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "_Cancel"
+msgstr "_取消"
+
+msgid "_Extract"
+msgstr "_提取"
+
+msgid "Please enter a password"
+msgstr "请输入密码"
+
+msgid "The passwords do not match"
+msgstr "两次输入的密码不一致"
+
+msgid "Archive Options"
+msgstr "归档选项"
+
+msgid "Archive"
+msgstr "归档"
+
+msgid "Format"
+msgstr "格式"
+
+msgid "Compression Level"
+msgstr "压缩级别"
+
+msgid "Password Protect"
+msgstr "密码保护"
+
+msgid "Confirm Password"
+msgstr "确认密码"
+
+msgid "_Create"
+msgstr "_创建"
+
+msgid "Password Required"
+msgstr "需要密码"
+
+#, c-format
+msgid "Enter the password for the archive “%s”:"
+msgstr "请输入归档“%s”的密码："
+
+msgid "Enter the archive password:"
+msgstr "请输入归档密码："
+
+msgid "_Unlock"
+msgstr "_解锁"
+
+msgid "A file with the same name already exists"
+msgstr "已存在同名文件"
+
+msgid "_Skip"
+msgstr "_跳过"
+
+msgid "Skip _All"
+msgstr "跳过_全部"
+
+msgid "_Rename"
+msgstr "_重命名"
+
+msgid "Rename _All"
+msgstr "重命名_全部"
+
+msgid "_Overwrite"
+msgstr "_覆盖"
+
+msgid "Overwrite _All"
+msgstr "覆盖_全部"
+
+msgid "_Close"
+msgstr "_关闭"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Information"
+msgstr "信息"
+
+msgid "Properties"
+msgstr "属性"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Location"
+msgstr "位置"
+
+msgid "Size on Disk"
+msgstr "磁盘大小"
+
+msgid "Encrypted"
+msgstr "已加密"
+
+msgid "Yes"
+msgstr "是"
+
+msgid "No"
+msgstr "否"
+
+msgid "Writable"
+msgstr "可写入"
+
+msgid "Contents"
+msgstr "内容"
+
+msgid "Files and Folders"
+msgstr "文件和文件夹"
+
+msgid "Uncompressed Size"
+msgstr "未压缩大小"
+
+#, c-format
+msgid "%.0f%% of the original size"
+msgstr "为原始大小的 %.0f%%"
+
+msgid "—"
+msgstr "—"
+
+msgid "Compressed Size"
+msgstr "已压缩大小"
+
+msgid "Size"
+msgstr "大小"
+
+msgid "Modified"
+msgstr "修改时间"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "Ascending"
+msgstr "升序"
+
+msgid "Descending"
+msgstr "降序"
+
+msgid "Preferences"
+msgstr "首选项"
+
+msgid "Creating Archives"
+msgstr "创建归档"
+
+msgid "Default Format"
+msgstr "默认格式"
+
+msgid "Extracting Archives"
+msgstr "提取归档"
+
+msgid "Viewing"
+msgstr "查看"
+
+msgid "Sort By"
+msgstr "排序方式"
+
+msgid "Sort Order"
+msgstr "排序顺序"
+
+msgid "Add Opened Archives to Recent Files"
+msgstr "将打开的归档添加到最近文件"
+
+msgid "Ask Before Deleting Files"
+msgstr "删除文件前先询问"
+
+msgid "Keyboard Shortcuts"
+msgstr "键盘快捷键"
+
+msgid "New Archive"
+msgstr "新建归档"
+
+msgid "Open Archive"
+msgstr "打开归档"
+
+msgid "Save Archive As"
+msgstr "归档另存为"
+
+msgid "Close Archive"
+msgstr "关闭归档"
+
+msgid "Quit"
+msgstr "退出"
+
+msgid "Extract"
+msgstr "提取"
+
+msgid "Add Files"
+msgstr "添加文件"
+
+msgid "Select All"
+msgstr "全选"
+
+msgid "Find"
+msgstr "查找"
+
+msgid "Stop Operation"
+msgstr "停止操作"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "archive"
+msgstr "归档"
+
+msgid "Archive formats"
+msgstr "归档格式"
+
+msgid "Archives"
+msgstr "归档"
+
+msgid "Loading…"
+msgstr "正在加载…"
+
+msgid "_Open"
+msgstr "_打开"
+
+msgid "New archive created"
+msgstr "已创建新归档"
+
+msgid "Creating…"
+msgstr "正在创建…"
+
+msgid "Could not save the archive"
+msgstr "无法保存归档"
+
+msgid "Archive saved"
+msgstr "归档已保存"
+
+msgid "Show in Files"
+msgstr "在“文件”中显示"
+
+msgid "Saving archive…"
+msgstr "正在保存归档…"
+
+msgid "_Save"
+msgstr "_保存"
+
+msgid "Files extracted"
+msgstr "文件已提取"
+
+msgid "Extraction failed"
+msgstr "提取失败"
+
+msgid "No files were extracted"
+msgstr "未提取任何文件"
+
+msgid "Extracting…"
+msgstr "正在提取…"
+
+msgid "Extracting to remote locations is not supported"
+msgstr "不支持提取到远程位置"
+
+msgid "Files added"
+msgstr "文件已添加"
+
+msgid "Could not add files"
+msgstr "无法添加文件"
+
+msgid "Adding files…"
+msgstr "正在添加文件…"
+
+msgid "_Add"
+msgstr "_添加"
+
+msgid "Could not delete files"
+msgstr "无法删除文件"
+
+msgid "Files deleted"
+msgstr "文件已删除"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Deleting…"
+msgstr "正在删除…"
+
+#, c-format
+msgid "Are you sure you want to delete %u file from the archive?"
+msgid_plural ""
+"Are you sure you want to delete these %u files from the archive?"
+msgstr[0] "确定要从归档中删除此 %u 个文件吗？"
+
+msgid "Delete Files?"
+msgstr "删除文件？"
+
+msgid "_Delete"
+msgstr "_删除"
+
+msgid "Could not restore the files"
+msgstr "无法恢复文件"
+
+msgid "Files restored"
+msgstr "文件已恢复"
+
+msgid "Restoring…"
+msgstr "正在恢复…"
+
+msgid "Renamed"
+msgstr "已重命名"
+
+msgid "Could not rename the file"
+msgstr "无法重命名文件"
+
+msgid "Renaming…"
+msgstr "正在重命名…"
+
+msgid "The name cannot be empty"
+msgstr "名称不能为空"
+
+msgid "The name cannot contain slashes"
+msgstr "名称不能包含斜杠"
+
+msgid "A file with that name already exists in this folder"
+msgstr "此文件夹中已存在同名文件"
+
+msgid "New Name"
+msgstr "新名称"
+
+msgid "Could not copy files"
+msgstr "无法复制文件"
+
+msgid "Files copied"
+msgstr "文件已复制"
+
+msgid "Copying…"
+msgstr "正在复制…"
+
+msgid "Could not cut files"
+msgstr "无法剪切文件"
+
+msgid "Could not open the file"
+msgstr "无法打开文件"
+
+msgid "The archive is intact"
+msgstr "归档完好无损"
+
+msgid "Archive test failed"
+msgstr "归档测试失败"
+
+msgid "Testing archive…"
+msgstr "正在测试归档…"
+
+msgid "Password required"
+msgstr "需要密码"
+
+msgid "Open Folder"
+msgstr "打开文件夹"
+
+msgid "Open"
+msgstr "打开"
+
+msgid "Extract…"
+msgstr "提取…"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Cut"
+msgstr "剪切"
+
+msgid "Rename…"
+msgstr "重命名…"
+
+msgid "File Roller"
+msgstr "File Roller"
+
+msgid "Archive Manager"
+msgstr "归档管理器"
+
+msgid "Search results"
+msgstr "搜索结果"
+
+#, c-format
+msgid "%u file selected · %s"
+msgid_plural "%u files selected · %s"
+msgstr[0] "已选 %u 个文件 · %s"
+
+#, c-format
+msgid "%u file · %s"
+msgid_plural "%u files · %s"
+msgstr[0] "%u 个文件 · %s"
+
+msgid "No archive opened"
+msgstr "未打开归档"
+
+msgid "Folder not found"
+msgstr "未找到文件夹"
+
+msgid "Could not reload the archive"
+msgstr "无法重新加载归档"
+
+msgid "The GNOME Project"
+msgstr "GNOME 项目"
+
+msgid "Copyright © the File Roller authors"
+msgstr "© File Roller 作者"
+
+msgid ""
+"Create and modify archives.\n"
+"GTK 4 / libadwaita port of File Roller."
+msgstr ""
+"创建和修改归档。\n"
+"File Roller 的 GTK 4 / libadwaita 移植版。"
+
+msgid "Open…"
+msgstr "打开…"
+
+msgid "Save Archive As…"
+msgstr "归档另存为…"
+
+msgid "Add Files…"
+msgstr "添加文件…"
+
+msgid "Test Integrity"
+msgstr "测试完整性"
+
+msgid "About File Roller"
+msgstr "关于 File Roller"
+
+msgid "Back"
+msgstr "后退"
+
+msgid "Forward"
+msgstr "前进"
+
+msgid "Main Menu"
+msgstr "主菜单"
+
+msgid "Find (Ctrl+F)"
+msgstr "查找 (Ctrl+F)"
+
+msgid "Extract (Ctrl+E)"
+msgstr "提取 (Ctrl+E)"
+
+msgid "Search files…"
+msgstr "搜索文件…"
+
+msgid "Up one level"
+msgstr "向上一级"
+
+msgid "Folder path inside the archive…"
+msgstr "归档内的文件夹路径…"
+
+msgid "No Archive Opened"
+msgstr "未打开归档"
+
+msgid "Open an archive or create a new one to get started"
+msgstr "打开一个归档或新建归档以开始使用"
+
+msgid "_Open…"
+msgstr "_打开…"
+
+msgid "_New Archive"
+msgstr "_新建归档"
+
+msgid "Recent Archives"
+msgstr "最近打开的归档"
+
+msgid "Loading archive…"
+msgstr "正在加载归档…"
+
+msgid "Empty Folder"
+msgstr "空文件夹"
+
+msgid "There are no files here"
+msgstr "此处没有文件"
+
+msgid "No Results Found"
+msgstr "未找到结果"
+
+msgid "No files match your search"
+msgstr "没有符合搜索条件的文件"
+
+msgid "Clear Search"
+msgstr "清除搜索"
