@@ -5,3 +5,4 @@
 meson-logs/
 meson-info/
 meson-private/
+dist/
