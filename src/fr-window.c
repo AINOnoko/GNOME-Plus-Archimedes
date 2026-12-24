@@ -2280,6 +2280,19 @@ build_ui (FrWindow *self)
   gtk_label_set_ellipsize (self->selection_label, PANGO_ELLIPSIZE_END);
   gtk_widget_set_hexpand (GTK_WIDGET (self->selection_label), TRUE);
   gtk_box_append (selection_box, GTK_WIDGET (self->selection_label));
+
+  /* Quick actions next to the selection summary, so extracting and
+   * deleting do not require opening a menu. Sensitivity follows the
+   * win.extract / win.delete actions automatically. */
+  {
+    GtkButton *extract_button = GTK_BUTTON (icon_button (
+      "document-save-as-symbolic", "win.extract", _("Extract…")));
+    gtk_box_append (selection_box, GTK_WIDGET (extract_button));
+
+    GtkButton *delete_button = GTK_BUTTON (icon_button (
+      "edit-delete-symbolic", "win.delete", _("Delete")));
+    gtk_box_append (selection_box, GTK_WIDGET (delete_button));
+  }
   gtk_stack_add_named (self->bottom_stack, GTK_WIDGET (selection_box),
                        "selection");
 
