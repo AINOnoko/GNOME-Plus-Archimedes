@@ -45,7 +45,6 @@ struct _FrWindow
   GtkToggleButton *sidebar_toggle;
   gulong           sidebar_toggle_handler;
   gboolean         sidebar_visible;
-  gboolean         sidebar_saved_visible;
   gboolean         sidebar_in_narrow;
   GtkWidget       *comment_section;
   GtkLabel        *comment_label;

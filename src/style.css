@@ -33,3 +33,10 @@
 .status-page-actions {
   margin-top: 12px;
 }
+
+/* Modern flat title bars (libadwaita >= 1.5 style): no tinted or
+ * accent-coloured header bars — the window background shows
+ * through, like in current GNOME applications. */
+headerbar {
+  background-color: transparent;
+}

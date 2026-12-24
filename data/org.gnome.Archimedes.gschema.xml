@@ -74,12 +74,6 @@
       <summary>Add opened archives to recent files</summary>
     </key>
 
-    <key name="sidebar-visible" type="b">
-      <default>true</default>
-      <summary>Show the sidebar</summary>
-      <description>Remembered sidebar visibility in wide windows. Narrow windows hide the sidebar automatically.</description>
-    </key>
-
     <key name="window-width" type="i">
       <range min="320" max="7680"/>
       <default>920</default>

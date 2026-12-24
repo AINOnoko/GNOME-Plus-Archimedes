@@ -1896,14 +1896,8 @@ static void
 sidebar_toggled (GtkToggleButton *button, gpointer user_data)
 {
   FrWindow *self = user_data;
-  gboolean visible = gtk_toggle_button_get_active (button);
 
-  if (self->sidebar_in_narrow)
-    self->sidebar_saved_visible = visible;
-  else
-    g_settings_set_boolean (self->settings, "sidebar-visible", visible);
-
-  set_sidebar_visible (self, visible);
+  set_sidebar_visible (self, gtk_toggle_button_get_active (button));
 }
 
 static void
@@ -1913,8 +1907,13 @@ narrow_breakpoint_apply (AdwBreakpoint *breakpoint,
   FrWindow *self = FR_WINDOW (user_data);
 
   (void) breakpoint;
-  self->sidebar_saved_visible = self->sidebar_visible;
   self->sidebar_in_narrow = TRUE;
+
+  /* Narrow window: the sidebar is hidden automatically (like in
+   * Nautilus) and the toggle button appears in the header bar so
+   * the sidebar can be brought back on demand. */
+  if (self->sidebar_toggle != NULL)
+    gtk_widget_set_visible (GTK_WIDGET (self->sidebar_toggle), TRUE);
   set_sidebar_visible (self, FALSE);
 }
 
@@ -1926,7 +1925,12 @@ narrow_breakpoint_unapply (AdwBreakpoint *breakpoint,
 
   (void) breakpoint;
   self->sidebar_in_narrow = FALSE;
-  set_sidebar_visible (self, self->sidebar_saved_visible);
+
+  /* Wide window: the sidebar is always shown and the toggle
+   * button goes away again. */
+  if (self->sidebar_toggle != NULL)
+    gtk_widget_set_visible (GTK_WIDGET (self->sidebar_toggle), FALSE);
+  set_sidebar_visible (self, TRUE);
 }
 
 static GtkWidget *
@@ -2071,9 +2075,7 @@ build_ui (FrWindow *self)
   /* Content header bar --------------------------------------------- */
   header = ADW_HEADER_BAR (adw_header_bar_new ());
 
-  self->sidebar_visible =
-    g_settings_get_boolean (self->settings, "sidebar-visible");
-  self->sidebar_saved_visible = self->sidebar_visible;
+  self->sidebar_visible = TRUE;
 
   self->sidebar_toggle = GTK_TOGGLE_BUTTON (gtk_toggle_button_new ());
   gtk_button_set_icon_name (GTK_BUTTON (self->sidebar_toggle),
@@ -2085,6 +2087,9 @@ build_ui (FrWindow *self)
     g_signal_connect (self->sidebar_toggle, "toggled",
                       G_CALLBACK (sidebar_toggled), self);
   adw_header_bar_pack_start (header, GTK_WIDGET (self->sidebar_toggle));
+  /* Hidden by default: only shown in narrow windows, when the
+   * sidebar is auto-hidden (see narrow_breakpoint_apply). */
+  gtk_widget_set_visible (GTK_WIDGET (self->sidebar_toggle), FALSE);
 
   self->back_button = GTK_BUTTON (icon_button ("go-previous-symbolic",
                                                "win.back", _("Back")));
