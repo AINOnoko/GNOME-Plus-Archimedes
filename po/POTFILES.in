@@ -1,0 +1,6 @@
+data/org.gnome.FileRoller4.desktop.in
+data/org.gnome.FileRoller4.metainfo.xml.in
+src/fr-application.c
+src/fr-window.c
+src/fr-archive.c
+src/fr-dialogs.c

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.FileRoller4" path="/org/gnome/FileRoller4/"
+          gettext-domain="file-roller-gtk4">
+    <key name="default-format" type="s">
+      <choices>
+        <choice value="zip"/>
+        <choice value="7zip"/>
+        <choice value="tar"/>
+        <choice value="tar.gz"/>
+        <choice value="tar.xz"/>
+        <choice value="tar.bz2"/>
+        <choice value="tar.zst"/>
+        <choice value="tar.lz4"/>
+      </choices>
+      <default>'zip'</default>
+      <summary>Default archive format</summary>
+      <description>Format used when creating a new archive unless another one is chosen in the save dialog.</description>
+    </key>
+
+    <key name="compression-level" type="i">
+      <range min="-1" max="9"/>
+      <default>-1</default>
+      <summary>Compression level</summary>
+      <description>Compression level from -1 (default) to 9 (maximum). 0 means store without compression where supported.</description>
+    </key>
+
+    <key name="keep-folder-structure" type="b">
+      <default>true</default>
+      <summary>Keep folder structure when extracting</summary>
+      <description>If enabled, files are extracted preserving their paths inside the archive. Otherwise all files are placed in the destination folder.</description>
+    </key>
+
+    <key name="overwrite-policy" type="s">
+      <choices>
+        <choice value="ask"/>
+        <choice value="overwrite"/>
+        <choice value="rename"/>
+        <choice value="skip"/>
+      </choices>
+      <default>'ask'</default>
+      <summary>What to do when a file already exists</summary>
+      <description>Ask for every conflicting file (ask), overwrite it, extract next to it with a new name (rename), or skip it.</description>
+    </key>
+
+    <key name="confirm-delete" type="b">
+      <default>false</default>
+      <summary>Confirm before deleting files from an archive</summary>
+      <description>Deletion can always be undone from the notification until it disappears.</description>
+    </key>
+
+    <key name="sort-column" type="s">
+      <choices>
+        <choice value="name"/>
+        <choice value="size"/>
+        <choice value="modified"/>
+        <choice value="path"/>
+      </choices>
+      <default>'name'</default>
+      <summary>File list sort column</summary>
+    </key>
+
+    <key name="sort-order" type="s">
+      <choices>
+        <choice value="ascending"/>
+        <choice value="descending"/>
+      </choices>
+      <default>'ascending'</default>
+      <summary>File list sort order</summary>
+    </key>
+
+    <key name="add-to-recents" type="b">
+      <default>true</default>
+      <summary>Add opened archives to recent files</summary>
+    </key>
+
+    <key name="window-width" type="i">
+      <range min="320" max="7680"/>
+      <default>920</default>
+      <summary>Main window width</summary>
+    </key>
+
+    <key name="window-height" type="i">
+      <range min="240" max="4320"/>
+      <default>640</default>
+      <summary>Main window height</summary>
+    </key>
+
+    <key name="window-maximized" type="b">
+      <default>false</default>
+      <summary>Main window maximized</summary>
+    </key>
+  </schema>
+</schemalist>

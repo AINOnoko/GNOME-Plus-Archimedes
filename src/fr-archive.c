@@ -1,0 +1,2219 @@
+#include "fr-config.h"
+#include "fr-archive.h"
+
+#include <archive.h>
+#include <archive_entry.h>
+
+#include <errno.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utime.h>
+
+#include <glib/gi18n.h>
+#include <glib/gstdio.h>
+
+/**
+ * SECTION: fr-archive
+ * @short_description: An archive on disk, backed by libarchive
+ *
+ * The original File Roller spawned a different subprocess for every
+ * format (tar, zip, 7z, rar, ace, arj, …). This port uses
+ * libarchive for everything: reading is format-agnostic, writing
+ * covers ZIP, 7z and every tar flavour. Formats libarchive can
+ * only read (RAR, ISO, CAB, DEB, …) are opened read-only.
+ *
+ * All long-running operations are #GTask*s running on a worker
+ * thread. The #GListStore of entries is only ever touched on the
+ * main thread: workers hand back freshly built #FrArchiveFile
+ * lists and the finish functions install them into the store.
+ *
+ * Adding, deleting and renaming entries cannot be done in place
+ * with libarchive, so those operations rewrite the archive to a
+ * temporary file in the same directory and atomically rename it
+ * over the original.
+ */
+
+struct _FrArchive
+{
+  GObject parent_instance;
+
+  GFile     *file;
+  GListStore *files;
+  gchar     *format_name;
+  gchar     *format_id;          /* writable format id, if known      */
+  gboolean   encrypted;
+  gboolean   writable;
+  guint      file_count;
+  guint64    total_size;         /* sum of uncompressed sizes         */
+  guint64    archive_size;       /* size of the archive file on disk  */
+  gchar     *password;           /* NULL if never entered             */
+  gint       compression_level;
+};
+
+enum
+{
+  PROP_0,
+  PROP_FILE,
+  PROP_FILES,
+  PROP_FORMAT_NAME,
+  PROP_ENCRYPTED,
+  PROP_WRITABLE,
+  PROP_FILE_COUNT,
+  PROP_TOTAL_SIZE,
+  PROP_ARCHIVE_SIZE,
+  N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
+G_DEFINE_TYPE (FrArchive, fr_archive, G_TYPE_OBJECT)
+
+GQuark
+fr_archive_error_quark (void)
+{
+  return g_quark_from_static_string ("fr-archive-error-quark");
+}
+
+/* ------------------------------------------------------------------ */
+/* Format table                                                       */
+
+static const FrFormatInfo *
+get_formats (guint *len)
+{
+  static FrFormatInfo formats[] = {
+    { "zip",     NULL, ".zip",     "zip",    NULL,    TRUE,  TRUE  },
+    { "7zip",    NULL, ".7z",      "7zip",   NULL,    TRUE,  TRUE  },
+    { "tar",     NULL, ".tar",     "gnutar", NULL,    TRUE,  FALSE },
+    { "tar.gz",  NULL, ".tar.gz",  "gnutar", "gzip",  TRUE,  FALSE },
+    { "tar.xz",  NULL, ".tar.xz",  "gnutar", "xz",    TRUE,  FALSE },
+    { "tar.bz2", NULL, ".tar.bz2", "gnutar", "bzip2", TRUE,  FALSE },
+    { "tar.zst", NULL, ".tar.zst", "gnutar", "zstd",  TRUE,  FALSE },
+    { "tar.lz4", NULL, ".tar.lz4", "gnutar", "lz4",   TRUE,  FALSE },
+  };
+  static gboolean labels_translated = FALSE;
+
+  if (!labels_translated)
+    {
+      formats[0].label = _("ZIP archive (.zip)");
+      formats[1].label = _("7z archive (.7z)");
+      formats[2].label = _("Tar archive (.tar)");
+      formats[3].label = _("Tar with gzip (.tar.gz)");
+      formats[4].label = _("Tar with xz (.tar.xz)");
+      formats[5].label = _("Tar with bzip2 (.tar.bz2)");
+      formats[6].label = _("Tar with zstd (.tar.zst)");
+      formats[7].label = _("Tar with lz4 (.tar.lz4)");
+      labels_translated = TRUE;
+    }
+
+  if (len != NULL)
+    *len = G_N_ELEMENTS (formats);
+  return formats;
+}
+
+guint
+fr_archive_get_n_formats (void)
+{
+  guint n;
+  get_formats (&n);
+  return n;
+}
+
+const FrFormatInfo *
+fr_archive_get_format_info (guint i)
+{
+  guint n;
+  const FrFormatInfo *formats = get_formats (&n);
+
+  if (i >= n)
+    return NULL;
+  return &formats[i];
+}
+
+const FrFormatInfo *
+fr_archive_format_info_by_id (const gchar *id)
+{
+  guint n, i;
+  const FrFormatInfo *formats;
+
+  if (id == NULL)
+    return NULL;
+  formats = get_formats (&n);
+  for (i = 0; i < n; i++)
+    if (g_strcmp0 (formats[i].id, id) == 0)
+      return &formats[i];
+  return NULL;
+}
+
+const FrFormatInfo *
+fr_archive_format_info_by_filename (const gchar *filename)
+{
+  guint n, i;
+  const FrFormatInfo *formats;
+  gchar *lower;
+
+  if (filename == NULL)
+    return NULL;
+  lower = g_utf8_casefold (filename, -1);
+  formats = get_formats (&n);
+
+  /* Longest extension first (.tar.gz before .tar before .gz-less). */
+  for (i = 0; i < n; i++)
+    {
+      gsize ext_len = strlen (formats[i].extension);
+      gsize name_len = strlen (lower);
+
+      if (name_len > ext_len &&
+          g_strcmp0 (lower + name_len - ext_len, formats[i].extension) == 0)
+        {
+          g_free (lower);
+          return &formats[i];
+        }
+    }
+  /* .tgz/.tbz2/.txz aliases */
+  if (g_str_has_suffix (lower, ".tgz"))
+    { g_free (lower); return fr_archive_format_info_by_id ("tar.gz"); }
+  if (g_str_has_suffix (lower, ".tbz2") || g_str_has_suffix (lower, ".tbz"))
+    { g_free (lower); return fr_archive_format_info_by_id ("tar.bz2"); }
+  if (g_str_has_suffix (lower, ".txz"))
+    { g_free (lower); return fr_archive_format_info_by_id ("tar.xz"); }
+  if (g_str_has_suffix (lower, ".tzst"))
+    { g_free (lower); return fr_archive_format_info_by_id ("tar.zst"); }
+
+  g_free (lower);
+  return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Options / extract items                                            */
+
+FrArchiveOptions *
+fr_archive_options_new (const gchar *format_id,
+                        gint         compression_level,
+                        const gchar *password)
+{
+  FrArchiveOptions *options = g_new0 (FrArchiveOptions, 1);
+
+  options->format_id = g_strdup (format_id);
+  options->compression_level = compression_level;
+  options->password = g_strdup (password);
+  return options;
+}
+
+FrArchiveOptions *
+fr_archive_options_copy (const FrArchiveOptions *options)
+{
+  if (options == NULL)
+    return fr_archive_options_new ("zip", -1, NULL);
+  return fr_archive_options_new (options->format_id,
+                                 options->compression_level,
+                                 options->password);
+}
+
+void
+fr_archive_options_free (FrArchiveOptions *options)
+{
+  if (options == NULL)
+    return;
+  g_free (options->format_id);
+  g_free (options->password);
+  g_free (options);
+}
+
+FrExtractItem *
+fr_extract_item_new (FrArchiveFile *file, const gchar *target_path)
+{
+  FrExtractItem *item = g_new0 (FrExtractItem, 1);
+
+  item->file = file;
+  item->target_path = g_strdup (target_path);
+  return item;
+}
+
+void
+fr_extract_item_free (gpointer item_ptr)
+{
+  FrExtractItem *item = item_ptr;
+
+  if (item == NULL)
+    return;
+  g_free (item->target_path);
+  g_free (item);
+}
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                      */
+
+static gboolean
+looks_like_password_error (const gchar *message)
+{
+  gchar *lower;
+  gboolean result;
+
+  if (message == NULL)
+    return FALSE;
+  lower = g_utf8_casefold (message, -1);
+  result = strstr (lower, "passphrase") != NULL ||
+           strstr (lower, "password") != NULL ||
+           strstr (lower, "encrypted") != NULL;
+  g_free (lower);
+  return result;
+}
+
+static void
+set_libarchive_error (GError      **error,
+                      struct archive *a,
+                      const gchar  *fallback)
+{
+  const gchar *message = a != NULL ? archive_error_string (a) : NULL;
+
+  if (message == NULL)
+    message = fallback;
+  if (looks_like_password_error (message))
+    g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_PASSWORD_NEEDED,
+                 "%s", message);
+  else
+    g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
+                 "%s", message);
+}
+
+static gboolean
+check_cancelled (GCancellable *cancellable, GError **error)
+{
+  if (cancellable != NULL && g_cancellable_is_cancelled (cancellable))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED,
+                   _("Operation cancelled"));
+      return TRUE;
+    }
+  return FALSE;
+}
+
+static gchar *
+normalized_entry_path (const gchar *path)
+{
+  gsize len;
+
+  if (path == NULL)
+    return g_strdup ("");
+  while (g_str_has_prefix (path, "./"))
+    path += 2;
+  len = strlen (path);
+  while (len > 1 && path[len - 1] == '/')
+    len--;
+  return g_strndup (path, len);
+}
+
+static struct archive *
+open_read_archive (const gchar  *path,
+                   const gchar  *password,
+                   GError      **error)
+{
+  struct archive *a = archive_read_new ();
+  int r;
+
+  archive_read_support_format_all (a);
+  archive_read_support_filter_all (a);
+  if (password != NULL && password[0] != '\0')
+    archive_read_add_passphrase (a, password);
+
+  r = archive_read_open_filename (a, path, 10240);
+  if (r != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, a, _("Could not open the archive"));
+      archive_read_free (a);
+      return NULL;
+    }
+  return a;
+}
+
+static void
+setup_write_archive (struct archive       *a,
+                     const FrFormatInfo   *format,
+                     gint                  compression_level,
+                     const gchar          *password)
+{
+  archive_write_set_format_by_name (a, format->write_format);
+  if (format->write_filter != NULL)
+    archive_write_add_filter_by_name (a, format->write_filter);
+
+  if (password != NULL && password[0] != '\0')
+    {
+      archive_write_set_passphrase (a, password);
+      /* Best-effort encryption options; unsupported combinations
+       * are simply ignored by libarchive. */
+      archive_write_set_option (a, "zip", "encryption", "aes256");
+      archive_write_set_option (a, "7zip", "encryption", "aes256");
+    }
+
+  if (compression_level >= 0)
+    {
+      gchar level[16];
+
+      g_snprintf (level, sizeof (level), "%d", compression_level);
+      archive_write_set_option (a, format->write_format,
+                                "compression-level", level);
+      if (format->write_filter != NULL)
+        archive_write_set_option (a, format->write_filter,
+                                  "compression-level", level);
+    }
+}
+
+static guint64
+query_file_size (GFile *file)
+{
+  GFileInfo *info;
+  guint64 size = 0;
+
+  info = g_file_query_info (file, G_FILE_ATTRIBUTE_STANDARD_SIZE,
+                            G_FILE_QUERY_INFO_NONE, NULL, NULL);
+  if (info != NULL)
+    {
+      size = g_file_info_get_size (info);
+      g_object_unref (info);
+    }
+  return size;
+}
+
+static void
+report_progress (FrProgressCallback callback,
+                 gpointer           user_data,
+                 guint64            done,
+                 guint64            total,
+                 const gchar       *current_file)
+{
+  double fraction;
+
+  if (callback == NULL)
+    return;
+  if (total > 0)
+    fraction = CLAMP ((double) done / (double) total, 0.0, 1.0);
+  else
+    fraction = -1.0;    /* indeterminate: the UI pulses the bar */
+  callback (fraction, current_file, user_data);
+}
+
+/* ------------------------------------------------------------------ */
+/* GObject boilerplate                                                */
+
+static void
+fr_archive_get_property (GObject    *object,
+                         guint       prop_id,
+                         GValue     *value,
+                         GParamSpec *pspec)
+{
+  FrArchive *self = FR_ARCHIVE (object);
+
+  switch (prop_id)
+    {
+    case PROP_FILE:
+      g_value_set_object (value, self->file);
+      break;
+    case PROP_FILES:
+      g_value_set_object (value, self->files);
+      break;
+    case PROP_FORMAT_NAME:
+      g_value_set_string (value, self->format_name);
+      break;
+    case PROP_ENCRYPTED:
+      g_value_set_boolean (value, self->encrypted);
+      break;
+    case PROP_WRITABLE:
+      g_value_set_boolean (value, self->writable);
+      break;
+    case PROP_FILE_COUNT:
+      g_value_set_uint (value, self->file_count);
+      break;
+    case PROP_TOTAL_SIZE:
+      g_value_set_uint64 (value, self->total_size);
+      break;
+    case PROP_ARCHIVE_SIZE:
+      g_value_set_uint64 (value, self->archive_size);
+      break;
+    default:
+      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+    }
+}
+
+static void
+fr_archive_set_property (GObject      *object,
+                         guint         prop_id,
+                         const GValue *value,
+                         GParamSpec   *pspec)
+{
+  FrArchive *self = FR_ARCHIVE (object);
+
+  switch (prop_id)
+    {
+    case PROP_FILE:
+      fr_archive_set_file (self, g_value_get_object (value));
+      break;
+    default:
+      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+    }
+}
+
+static void
+fr_archive_finalize (GObject *object)
+{
+  FrArchive *self = FR_ARCHIVE (object);
+
+  g_clear_object (&self->file);
+  g_clear_object (&self->files);
+  g_free (self->format_name);
+  g_free (self->format_id);
+  g_free (self->password);
+
+  G_OBJECT_CLASS (fr_archive_parent_class)->finalize (object);
+}
+
+static void
+fr_archive_class_init (FrArchiveClass *klass)
+{
+  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+  object_class->get_property = fr_archive_get_property;
+  object_class->set_property = fr_archive_set_property;
+  object_class->finalize = fr_archive_finalize;
+
+  properties[PROP_FILE] =
+    g_param_spec_object ("file", "File", "The archive file",
+                         G_TYPE_FILE,
+                         G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+  properties[PROP_FILES] =
+    g_param_spec_object ("files", "Files",
+                         "Store of FrArchiveFile entries",
+                         G_TYPE_LIST_STORE,
+                         G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+  properties[PROP_FORMAT_NAME] =
+    g_param_spec_string ("format-name", "Format name",
+                         "Human readable archive format",
+                         NULL, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+  properties[PROP_ENCRYPTED] =
+    g_param_spec_boolean ("encrypted", "Encrypted",
+                          "Whether the archive is encrypted",
+                          FALSE, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+  properties[PROP_WRITABLE] =
+    g_param_spec_boolean ("writable", "Writable",
+                          "Whether the format can be written",
+                          FALSE, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+  properties[PROP_FILE_COUNT] =
+    g_param_spec_uint ("file-count", "File count",
+                       "Number of entries",
+                       0, G_MAXUINT, 0,
+                       G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+  properties[PROP_TOTAL_SIZE] =
+    g_param_spec_uint64 ("total-size", "Total size",
+                         "Sum of uncompressed sizes",
+                         0, G_MAXUINT64, 0,
+                         G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+  properties[PROP_ARCHIVE_SIZE] =
+    g_param_spec_uint64 ("archive-size", "Archive size",
+                         "Size of the archive file on disk",
+                         0, G_MAXUINT64, 0,
+                         G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+  g_object_class_install_properties (object_class, N_PROPS, properties);
+}
+
+static void
+fr_archive_init (FrArchive *self)
+{
+  self->files = g_list_store_new (FR_TYPE_ARCHIVE_FILE);
+  self->compression_level = -1;
+}
+
+FrArchive *
+fr_archive_new (void)
+{
+  return g_object_new (FR_TYPE_ARCHIVE, NULL);
+}
+
+GFile *
+fr_archive_get_file (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), NULL);
+  return self->file;
+}
+
+void
+fr_archive_set_file (FrArchive *self, GFile *file)
+{
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+
+  if (g_set_object (&self->file, file))
+    {
+      g_free (self->format_id);
+      self->format_id = NULL;
+      if (file != NULL)
+        {
+          gchar *name = g_file_get_basename (file);
+          const FrFormatInfo *info =
+            fr_archive_format_info_by_filename (name);
+
+          if (info != NULL)
+            self->format_id = g_strdup (info->id);
+          g_free (name);
+        }
+      g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_FILE]);
+    }
+}
+
+GListStore *
+fr_archive_get_files (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), NULL);
+  return self->files;
+}
+
+const gchar *
+fr_archive_get_format_name (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), NULL);
+  return self->format_name;
+}
+
+gboolean
+fr_archive_get_encrypted (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  return self->encrypted;
+}
+
+gboolean
+fr_archive_get_writable (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  return self->writable;
+}
+
+guint
+fr_archive_get_file_count (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), 0);
+  return self->file_count;
+}
+
+guint64
+fr_archive_get_total_size (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), 0);
+  return self->total_size;
+}
+
+guint64
+fr_archive_get_archive_size (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), 0);
+  return self->archive_size;
+}
+
+const gchar *
+fr_archive_get_password (FrArchive *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), NULL);
+  return self->password;
+}
+
+void
+fr_archive_set_password (FrArchive *self, const gchar *password)
+{
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_free (self->password);
+  self->password = g_strdup (password);
+}
+
+const FrFormatInfo *
+fr_archive_get_writable_format (FrArchive *self)
+{
+  const FrFormatInfo *info;
+
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), NULL);
+  info = fr_archive_format_info_by_id (self->format_id);
+  if (info != NULL && info->writable)
+    return info;
+  return NULL;
+}
+
+static void
+fr_archive_refresh_totals (FrArchive *self)
+{
+  guint i, n = g_list_model_get_n_items (G_LIST_MODEL (self->files));
+  guint64 total = 0;
+
+  for (i = 0; i < n; i++)
+    {
+      FrArchiveFile *file =
+        FR_ARCHIVE_FILE (g_list_model_get_item (G_LIST_MODEL (self->files), i));
+
+      if (!fr_archive_file_get_is_directory (file))
+        total += fr_archive_file_get_size (file);
+      g_object_unref (file);
+    }
+
+  self->file_count = n;
+  self->total_size = total;
+  self->archive_size = self->file != NULL ? query_file_size (self->file) : 0;
+
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_FILES]);
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_FILE_COUNT]);
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_TOTAL_SIZE]);
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ARCHIVE_SIZE]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Load                                                               */
+
+typedef struct
+{
+  GList   *files;
+  gchar   *format_name;
+  gboolean encrypted;
+} LoadResult;
+
+static void
+load_result_free (gpointer data)
+{
+  LoadResult *result = data;
+
+  if (result == NULL)
+    return;
+  g_list_free_full (result->files, g_object_unref);
+  g_free (result->format_name);
+  g_free (result);
+}
+
+static GList *
+load_archive_sync (const gchar  *path,
+                   const gchar  *password,
+                   GCancellable *cancellable,
+                   gchar       **out_format_name,
+                   gboolean     *out_encrypted,
+                   GError      **error)
+{
+  struct archive *a;
+  struct archive_entry *entry;
+  GList *files = NULL;
+  GHashTable *seen;
+  GList *synthesized = NULL;
+  int r;
+
+  a = open_read_archive (path, password, error);
+  if (a == NULL)
+    return NULL;
+
+  if (out_encrypted != NULL)
+    *out_encrypted = (archive_read_has_encrypted_entries (a) == 1);
+
+  seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+  while ((r = archive_read_next_header (a, &entry)) == ARCHIVE_OK)
+    {
+      const gchar *pathname = archive_entry_pathname_utf8 (entry);
+      mode_t filetype;
+      gboolean is_dir, is_link;
+      FrArchiveFile *file;
+      gchar *key;
+
+      if (check_cancelled (cancellable, error))
+        {
+          g_list_free_full (files, g_object_unref);
+          g_hash_table_destroy (seen);
+          archive_read_free (a);
+          return NULL;
+        }
+      if (pathname == NULL || pathname[0] == '\0')
+        continue;
+
+      filetype = archive_entry_filetype (entry);
+      is_dir = (filetype == AE_IFDIR);
+      is_link = (filetype == AE_IFLNK);
+
+      file = fr_archive_file_new (
+        pathname,
+        is_dir ? 0 : (guint64) archive_entry_size (entry),
+        0,
+        (gint64) archive_entry_mtime (entry),
+        is_dir,
+        is_link,
+        is_link ? archive_entry_symlink_utf8 (entry) :
+                 archive_entry_hardlink_utf8 (entry),
+        (guint) archive_entry_mode (entry),
+        archive_entry_uname_utf8 (entry),
+        archive_entry_gname_utf8 (entry));
+      files = g_list_prepend (files, file);
+
+      key = normalized_entry_path (fr_archive_file_get_full_path (file));
+      g_hash_table_add (seen, key);
+    }
+
+  if (r != ARCHIVE_EOF)
+    {
+      set_libarchive_error (error, a, _("The archive is damaged"));
+      g_list_free_full (files, g_object_unref);
+      g_hash_table_destroy (seen);
+      archive_read_free (a);
+      return NULL;
+    }
+
+  if (out_format_name != NULL)
+    {
+      const gchar *name = archive_format_name (a);
+
+      *out_format_name = g_strdup (name != NULL ? name : "");
+    }
+
+  archive_read_free (a);
+
+  /* Synthesize directory entries for archives that do not contain
+   * explicit ones (common for ZIP files created on Windows). */
+  for (GList *l = files; l != NULL; l = l->next)
+    {
+      FrArchiveFile *file = l->data;
+      gchar *path = fr_archive_file_get_parent_path (file);
+
+      while (path != NULL && path[0] != '\0')
+        {
+          if (g_hash_table_contains (seen, path))
+            break;
+          synthesized = g_list_prepend (
+            synthesized,
+            fr_archive_file_new (path, 0, 0,
+                                 fr_archive_file_get_modified (file),
+                                 TRUE, FALSE, NULL, 0040755, NULL, NULL));
+          g_hash_table_add (seen, g_strdup (path));
+
+          gchar *parent = g_strrstr (path, "/");
+          if (parent == NULL)
+            {
+              g_free (path);
+              path = NULL;
+            }
+          else
+            {
+              gchar *next = g_strndup (path, parent - path);
+              g_free (path);
+              path = next;
+            }
+        }
+      g_free (path);
+    }
+
+  files = g_list_concat (synthesized, files);
+  g_hash_table_destroy (seen);
+
+  return files;
+}
+
+typedef struct
+{
+  gchar        *path;
+  gchar        *password;
+  GCancellable *cancellable;
+} LoadTaskData;
+
+static void
+load_task_data_free (gpointer data)
+{
+  LoadTaskData *task_data = data;
+
+  g_free (task_data->path);
+  g_free (task_data->password);
+  g_clear_object (&task_data->cancellable);
+  g_free (task_data);
+}
+
+static void
+load_thread_func (GTask        *task,
+                  gpointer      source_object,
+                  gpointer      task_data,
+                  GCancellable *cancellable)
+{
+  LoadTaskData *data = task_data;
+  LoadResult *result = g_new0 (LoadResult, 1);
+  GError *error = NULL;
+
+  result->files = load_archive_sync (data->path, data->password,
+                                     cancellable,
+                                     &result->format_name,
+                                     &result->encrypted,
+                                     &error);
+  if (error != NULL)
+    {
+      load_result_free (result);
+      g_task_return_error (task, error);
+      return;
+    }
+  g_task_return_pointer (task, result, load_result_free);
+}
+
+void
+fr_archive_load_async (FrArchive         *self,
+                       const gchar       *password,
+                       GCancellable      *cancellable,
+                       GAsyncReadyCallback callback,
+                       gpointer           user_data)
+{
+  LoadTaskData *data;
+  GTask *task;
+
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_return_if_fail (self->file != NULL);
+
+  if (password != NULL)
+    fr_archive_set_password (self, password);
+
+  data = g_new0 (LoadTaskData, 1);
+  data->path = g_file_get_path (self->file);
+  data->password = g_strdup (self->password);
+  data->cancellable = cancellable != NULL ? g_object_ref (cancellable) : NULL;
+
+  task = g_task_new (self, cancellable, callback, user_data);
+  g_task_set_task_data (task, data, load_task_data_free);
+  g_task_run_in_thread (task, load_thread_func);
+  g_object_unref (task);
+}
+
+gboolean
+fr_archive_load_finish (FrArchive    *self,
+                        GAsyncResult *result,
+                        GError      **error)
+{
+  LoadResult *load_result;
+
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (result, self), FALSE);
+
+  load_result = g_task_propagate_pointer (G_TASK (result), error);
+  if (load_result == NULL)
+    return FALSE;
+
+  /* Installing the entries must happen here, on the main thread,
+   * never in the worker. */
+  g_list_store_remove_all (self->files);
+  for (GList *l = load_result->files; l != NULL; l = l->next)
+    g_list_store_append (self->files, l->data);
+
+  g_free (self->format_name);
+  self->format_name = g_strdup (load_result->format_name);
+  if (self->format_name == NULL || self->format_name[0] == '\0')
+    {
+      gchar *basename = self->file != NULL ? g_file_get_basename (self->file)
+                                           : g_strdup ("");
+      g_free (self->format_name);
+      self->format_name = g_strconcat (basename, "", NULL);
+      g_free (basename);
+    }
+  self->encrypted = load_result->encrypted;
+  self->writable = fr_archive_get_writable_format (self) != NULL;
+
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_FORMAT_NAME]);
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENCRYPTED]);
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_WRITABLE]);
+
+  fr_archive_refresh_totals (self);
+
+  load_result->files = NULL;
+  load_result_free (load_result);
+  return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Create                                                             */
+
+typedef struct
+{
+  GFile            *destination;
+  FrArchiveOptions *options;
+} CreateTaskData;
+
+static void
+create_task_data_free (gpointer data)
+{
+  CreateTaskData *task_data = data;
+
+  g_clear_object (&task_data->destination);
+  fr_archive_options_free (task_data->options);
+  g_free (task_data);
+}
+
+static gboolean
+create_archive_sync (const gchar          *path,
+                     const FrArchiveOptions *options,
+                     GError              **error)
+{
+  const FrFormatInfo *format =
+    fr_archive_format_info_by_id (options->format_id);
+  struct archive *a;
+  int r;
+
+  if (format == NULL || !format->writable)
+    {
+      g_set_error (error, FR_ARCHIVE_ERROR,
+                   FR_ARCHIVE_ERROR_UNSUPPORTED_FORMAT,
+                   _("This archive format can only be read"));
+      return FALSE;
+    }
+
+  a = archive_write_new ();
+  setup_write_archive (a, format, options->compression_level,
+                       options->password);
+  r = archive_write_open_filename (a, path);
+  if (r != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, a, _("Could not create the archive"));
+      archive_write_free (a);
+      return FALSE;
+    }
+  r = archive_write_close (a);
+  if (r != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, a, _("Could not create the archive"));
+      archive_write_free (a);
+      return FALSE;
+    }
+  archive_write_free (a);
+  return TRUE;
+}
+
+static void
+create_thread_func (GTask        *task,
+                    gpointer      source_object,
+                    gpointer      task_data,
+                    GCancellable *cancellable)
+{
+  CreateTaskData *data = task_data;
+  gchar *path = g_file_get_path (data->destination);
+  GError *error = NULL;
+  gboolean ok;
+
+  if (check_cancelled (cancellable, &error))
+    {
+      g_free (path);
+      g_task_return_error (task, error);
+      return;
+    }
+
+  ok = create_archive_sync (path, data->options, &error);
+  g_free (path);
+  if (!ok)
+    g_task_return_error (task, error);
+  else
+    g_task_return_boolean (task, TRUE);
+}
+
+void
+fr_archive_create_async (FrArchive          *self,
+                         GFile              *destination,
+                         FrArchiveOptions   *options,
+                         GCancellable       *cancellable,
+                         GAsyncReadyCallback callback,
+                         gpointer            user_data)
+{
+  CreateTaskData *data;
+  GTask *task;
+
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_return_if_fail (G_IS_FILE (destination));
+  g_return_if_fail (options != NULL);
+
+  data = g_new0 (CreateTaskData, 1);
+  data->destination = g_object_ref (destination);
+  data->options = fr_archive_options_copy (options);
+
+  task = g_task_new (self, cancellable, callback, user_data);
+  g_task_set_task_data (task, data, create_task_data_free);
+  g_task_run_in_thread (task, create_thread_func);
+  g_object_unref (task);
+}
+
+gboolean
+fr_archive_create_finish (FrArchive    *self,
+                          GAsyncResult *result,
+                          GError      **error)
+{
+  CreateTaskData *data;
+  const FrFormatInfo *format;
+
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (result, self), FALSE);
+
+  if (!g_task_propagate_boolean (G_TASK (result), error))
+    return FALSE;
+
+  data = g_task_get_task_data (G_TASK (result));
+  format = fr_archive_format_info_by_id (data->options->format_id);
+
+  fr_archive_set_file (self, data->destination);
+  fr_archive_set_password (self, data->options->password);
+  self->compression_level = data->options->compression_level;
+  self->encrypted = data->options->password != NULL &&
+                    data->options->password[0] != '\0';
+  self->writable = format != NULL && format->writable;
+
+  g_free (self->format_name);
+  self->format_name = g_strdup (format != NULL ? format->label : "");
+
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_FORMAT_NAME]);
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ENCRYPTED]);
+  g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_WRITABLE]);
+
+  g_list_store_remove_all (self->files);
+  fr_archive_refresh_totals (self);
+  return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Extract                                                            */
+
+typedef struct
+{
+  GPtrArray        *items;      /* owned copies of FrExtractItem     */
+  gchar            *path;
+  gchar            *password;
+  GCancellable     *cancellable;
+  FrProgressCallback progress_callback;
+  gpointer          progress_data;
+} ExtractTaskData;
+
+static GPtrArray *
+copy_extract_items (GPtrArray *items)
+{
+  GPtrArray *copy = g_ptr_array_new_with_free_func (fr_extract_item_free);
+
+  for (guint i = 0; i < items->len; i++)
+    {
+      FrExtractItem *item = g_ptr_array_index (items, i);
+      g_ptr_array_add (copy, fr_extract_item_new (item->file,
+                                                  item->target_path));
+    }
+  return copy;
+}
+
+static void
+extract_task_data_free (gpointer data)
+{
+  ExtractTaskData *task_data = data;
+
+  if (task_data->items != NULL)
+    g_ptr_array_free (task_data->items, TRUE);
+  g_free (task_data->path);
+  g_free (task_data->password);
+  g_clear_object (&task_data->cancellable);
+  g_free (task_data);
+}
+
+static gboolean
+extract_items_sync (const gchar      *archive_path,
+                    const gchar      *password,
+                    GPtrArray        *items,
+                    GCancellable     *cancellable,
+                    FrProgressCallback progress_callback,
+                    gpointer          progress_data,
+                    GError          **error)
+{
+  struct archive *a;
+  struct archive_entry *entry;
+  GHashTable *targets;
+  guint64 total = 0, done = 0;
+  char buffer[64 * 1024];
+  int r;
+
+  targets = g_hash_table_new (g_str_hash, g_str_equal);
+  for (guint i = 0; i < items->len; i++)
+    {
+      FrExtractItem *item = g_ptr_array_index (items, i);
+
+      g_hash_table_insert (targets,
+                           (gpointer) fr_archive_file_get_full_path (item->file),
+                           item->target_path);
+      total += fr_archive_file_get_size (item->file);
+    }
+
+  a = open_read_archive (archive_path, password, error);
+  if (a == NULL)
+    {
+      g_hash_table_destroy (targets);
+      return FALSE;
+    }
+
+  while ((r = archive_read_next_header (a, &entry)) == ARCHIVE_OK)
+    {
+      const gchar *pathname = archive_entry_pathname_utf8 (entry);
+      gchar *key, *target;
+      const gchar *target_path;
+      gboolean is_dir, is_link;
+      guint64 entry_done = 0;
+
+      if (check_cancelled (cancellable, error))
+        {
+          archive_read_free (a);
+          g_hash_table_destroy (targets);
+          return FALSE;
+        }
+      if (pathname == NULL)
+        continue;
+
+      key = normalized_entry_path (pathname);
+      target_path = g_hash_table_lookup (targets, key);
+      if (target_path == NULL)
+        {
+          g_free (key);
+          continue;
+        }
+      target = g_strdup (target_path);
+
+      is_dir = (archive_entry_filetype (entry) == AE_IFDIR);
+      is_link = (archive_entry_filetype (entry) == AE_IFLNK);
+
+      if (is_dir)
+        {
+          g_mkdir_with_parents (target, 0755);
+        }
+      else if (is_link)
+        {
+          gchar *parent = g_path_get_dirname (target);
+          const gchar *link_target = archive_entry_symlink_utf8 (entry);
+
+          g_mkdir_with_parents (parent, 0755);
+          g_free (parent);
+          if (g_file_test (target, G_FILE_TEST_EXISTS))
+            g_unlink (target);
+          if (link_target == NULL || symlink (link_target, target) != 0)
+            {
+              g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                           _("Could not create link “%s”"), key);
+              g_free (key);
+              g_free (target);
+              archive_read_free (a);
+              g_hash_table_destroy (targets);
+              return FALSE;
+            }
+        }
+      else
+        {
+          gchar *parent = g_path_get_dirname (target);
+          FILE *out;
+
+          g_mkdir_with_parents (parent, 0755);
+          g_free (parent);
+
+          out = g_fopen (target, "wb");
+          if (out == NULL)
+            {
+              g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                           _("Could not write “%s”: %s"),
+                           target, g_strerror (errno));
+              g_free (key);
+              g_free (target);
+              archive_read_free (a);
+              g_hash_table_destroy (targets);
+              return FALSE;
+            }
+
+          while (TRUE)
+            {
+              la_ssize_t n = archive_read_data (a, buffer, sizeof (buffer));
+
+              if (n == 0)
+                break;
+              if (n < 0)
+                {
+                  fclose (out);
+                  set_libarchive_error (error, a,
+                                        _("Error while extracting the archive"));
+                  g_free (key);
+                  g_free (target);
+                  archive_read_free (a);
+                  g_hash_table_destroy (targets);
+                  return FALSE;
+                }
+              if (check_cancelled (cancellable, error))
+                {
+                  fclose (out);
+                  g_free (key);
+                  g_free (target);
+                  archive_read_free (a);
+                  g_hash_table_destroy (targets);
+                  return FALSE;
+                }
+              if (fwrite (buffer, 1, (size_t) n, out) != (size_t) n)
+                {
+                  fclose (out);
+                  g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                               _("Could not write “%s”: %s"),
+                               target, g_strerror (errno));
+                  g_free (key);
+                  g_free (target);
+                  archive_read_free (a);
+                  g_hash_table_destroy (targets);
+                  return FALSE;
+                }
+              entry_done += (guint64) n;
+              report_progress (progress_callback, progress_data,
+                               done + entry_done, total, key);
+            }
+          fclose (out);
+
+          mode_t mode = archive_entry_mode (entry);
+          if (mode != 0)
+            chmod (target, mode & 0777);
+        }
+
+      /* Restore the modification time. */
+      {
+        struct utimbuf times;
+        times.actime = (time_t) archive_entry_mtime (entry);
+        times.modtime = (time_t) archive_entry_mtime (entry);
+        if (times.modtime != 0)
+          utime (target, &times);
+      }
+
+      done += entry_done;
+      report_progress (progress_callback, progress_data, done, total, key);
+      g_free (key);
+      g_free (target);
+    }
+
+  if (r != ARCHIVE_EOF)
+    {
+      set_libarchive_error (error, a, _("Error while extracting the archive"));
+      archive_read_free (a);
+      g_hash_table_destroy (targets);
+      return FALSE;
+    }
+
+  archive_read_free (a);
+  g_hash_table_destroy (targets);
+  report_progress (progress_callback, progress_data, total, total, NULL);
+  return TRUE;
+}
+
+static void
+extract_thread_func (GTask        *task,
+                     gpointer      source_object,
+                     gpointer      task_data,
+                     GCancellable *cancellable)
+{
+  ExtractTaskData *data = task_data;
+  GError *error = NULL;
+  gboolean ok;
+
+  ok = extract_items_sync (data->path, data->password, data->items,
+                           cancellable, data->progress_callback,
+                           data->progress_data, &error);
+  if (!ok)
+    g_task_return_error (task, error);
+  else
+    g_task_return_boolean (task, TRUE);
+}
+
+void
+fr_archive_extract_async (FrArchive         *self,
+                          GPtrArray         *items,
+                          GCancellable      *cancellable,
+                          FrProgressCallback progress_callback,
+                          gpointer           progress_data,
+                          GAsyncReadyCallback callback,
+                          gpointer           user_data)
+{
+  ExtractTaskData *data;
+  GTask *task;
+
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_return_if_fail (self->file != NULL);
+  g_return_if_fail (items != NULL);
+
+  data = g_new0 (ExtractTaskData, 1);
+  data->items = copy_extract_items (items);
+  data->path = g_file_get_path (self->file);
+  data->password = g_strdup (self->password);
+  data->cancellable = cancellable != NULL ? g_object_ref (cancellable) : NULL;
+  data->progress_callback = progress_callback;
+  data->progress_data = progress_data;
+
+  task = g_task_new (self, cancellable, callback, user_data);
+  g_task_set_task_data (task, data, extract_task_data_free);
+  g_task_run_in_thread (task, extract_thread_func);
+  g_object_unref (task);
+}
+
+gboolean
+fr_archive_extract_finish (FrArchive    *self,
+                           GAsyncResult *result,
+                           GError      **error)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (result, self), FALSE);
+  return g_task_propagate_boolean (G_TASK (result), error);
+}
+
+gboolean
+fr_archive_extract_items_sync (FrArchive    *self,
+                               GPtrArray    *items,
+                               GCancellable *cancellable,
+                               GError      **error)
+{
+  gchar *path;
+
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  g_return_val_if_fail (self->file != NULL, FALSE);
+  g_return_val_if_fail (items != NULL, FALSE);
+
+  path = g_file_get_path (self->file);
+  gboolean ok = extract_items_sync (path, self->password, items,
+                                    cancellable, NULL, NULL, error);
+  g_free (path);
+  return ok;
+}
+
+gboolean
+fr_archive_extract_to_temp_sync (FrArchive      *self,
+                                 FrArchiveFile  *file,
+                                 gchar         **out_path,
+                                 GError        **error)
+{
+  gchar *dir, *target;
+  GPtrArray *items;
+  gboolean ok;
+
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  g_return_val_if_fail (FR_IS_ARCHIVE_FILE (file), FALSE);
+
+  dir = g_dir_make_tmp ("file-roller-XXXXXX", error);
+  if (dir == NULL)
+    return FALSE;
+
+  target = g_build_path ("/", dir,
+                         fr_archive_file_get_name (file), NULL);
+  items = g_ptr_array_new_with_free_func (fr_extract_item_free);
+  g_ptr_array_add (items, fr_extract_item_new (file, target));
+  g_free (target);
+
+  ok = fr_archive_extract_items_sync (self, items, NULL, error);
+  g_ptr_array_free (items, TRUE);
+
+  if (!ok)
+    {
+      /* Best-effort recursive cleanup of the partial extraction. */
+      GFile *dir_file = g_file_new_for_path (dir);
+      GFileEnumerator *enumerator = g_file_enumerate_children (
+        dir_file, G_FILE_ATTRIBUTE_STANDARD_NAME,
+        G_FILE_QUERY_INFO_NONE, NULL, NULL);
+
+      if (enumerator != NULL)
+        {
+          GFileInfo *child_info;
+          while ((child_info = g_file_enumerator_next_file (enumerator, NULL, NULL)) != NULL)
+            {
+              GFile *child = g_file_get_child (dir_file,
+                                               g_file_info_get_name (child_info));
+              g_file_delete (child, NULL, NULL);
+              g_object_unref (child);
+              g_object_unref (child_info);
+            }
+          g_object_unref (enumerator);
+        }
+      g_file_delete (dir_file, NULL, NULL);
+      g_object_unref (dir_file);
+      g_free (dir);
+      return FALSE;
+    }
+
+  if (out_path != NULL)
+    *out_path = dir;
+  else
+    g_free (dir);
+  return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Rewrite (add / delete / rename)                                    */
+
+typedef struct
+{
+  gchar            *archive_path;
+  gchar            *password;
+  const FrFormatInfo *format;
+  gint              compression_level;
+  GHashTable       *excludes;     /* full-path -> NULL                 */
+  GHashTable       *renames;      /* old full-path -> new full-path    */
+  GList            *add_files;    /* GFile list (refs owned)           */
+  gchar            *add_dest;     /* folder inside archive, "" = root  */
+  GCancellable     *cancellable;
+  FrProgressCallback progress_callback;
+  gpointer          progress_data;
+  guint64           total_bytes;
+} RewriteTaskData;
+
+static void
+rewrite_task_data_free (gpointer data)
+{
+  RewriteTaskData *task_data = data;
+
+  if (task_data == NULL)
+    return;
+  g_free (task_data->archive_path);
+  g_free (task_data->password);
+  g_hash_table_destroy (task_data->excludes);
+  g_hash_table_destroy (task_data->renames);
+  g_list_free_full (task_data->add_files, g_object_unref);
+  g_free (task_data->add_dest);
+  g_clear_object (&task_data->cancellable);
+  g_free (task_data);
+}
+
+static guint64
+local_file_total_size (GFile *file)
+{
+  GFileInfo *info;
+  guint64 size = 0;
+
+  info = g_file_query_info (file,
+                            G_FILE_ATTRIBUTE_STANDARD_TYPE "," G_FILE_ATTRIBUTE_STANDARD_SIZE,
+                            G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                            NULL, NULL);
+  if (info == NULL)
+    return 0;
+
+  if (g_file_info_get_file_type (info) == G_FILE_TYPE_DIRECTORY)
+    {
+      GFileEnumerator *enumerator =
+        g_file_enumerate_children (file, G_FILE_ATTRIBUTE_STANDARD_NAME,
+                                   G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                                   NULL, NULL);
+      if (enumerator != NULL)
+        {
+          GFileInfo *child_info;
+          while ((child_info = g_file_enumerator_next_file (enumerator, NULL, NULL)) != NULL)
+            {
+              GFile *child = g_file_get_child (file,
+                                               g_file_info_get_name (child_info));
+              size += local_file_total_size (child);
+              g_object_unref (child);
+              g_object_unref (child_info);
+            }
+          g_object_unref (enumerator);
+        }
+    }
+  else if (g_file_info_get_file_type (info) == G_FILE_TYPE_REGULAR)
+    {
+      size = g_file_info_get_size (info);
+    }
+
+  g_object_unref (info);
+  return size;
+}
+
+static gboolean
+add_local_file_recursive (struct archive *wa,
+                          GFile          *file,
+                          const gchar    *archive_path,
+                          RewriteTaskData *data,
+                          guint64        *done_bytes,
+                          GError        **error);
+
+static gboolean
+write_local_regular_file (struct archive  *wa,
+                          GFile           *file,
+                          GFileInfo       *info,
+                          const gchar     *archive_path,
+                          RewriteTaskData *data,
+                          guint64         *done_bytes,
+                          GError          **error)
+{
+  struct archive_entry *entry = archive_entry_new ();
+  GInputStream *input;
+  char buffer[64 * 1024];
+  int r;
+
+  archive_entry_set_pathname (entry, archive_path);
+  archive_entry_set_size (entry, (la_int64_t) g_file_info_get_size (info));
+  archive_entry_set_filetype (entry, AE_IFREG);
+  archive_entry_set_perm (entry,
+                          (mode_t) g_file_info_get_attribute_uint32 (info, G_FILE_ATTRIBUTE_UNIX_MODE) & 0777);
+  archive_entry_set_mtime (entry,
+                           (time_t) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
+                           0);
+
+  r = archive_write_header (wa, entry);
+  archive_entry_free (entry);
+  if (r != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, wa, _("Could not write the archive"));
+      return FALSE;
+    }
+
+  input = G_INPUT_STREAM (g_file_read (file, NULL, error));
+  if (input == NULL)
+    return FALSE;
+
+  while (TRUE)
+    {
+      gssize n = g_input_stream_read (input, buffer, sizeof (buffer),
+                                      NULL, error);
+
+      if (n < 0)
+        {
+          g_object_unref (input);
+          return FALSE;
+        }
+      if (n == 0)
+        break;
+      if (archive_write_data (wa, buffer, (size_t) n) != n)
+        {
+          set_libarchive_error (error, wa, _("Could not write the archive"));
+          g_object_unref (input);
+          return FALSE;
+        }
+      *done_bytes += (guint64) n;
+      report_progress (data->progress_callback, data->progress_data,
+                       *done_bytes, data->total_bytes, archive_path);
+      if (check_cancelled (data->cancellable, error))
+        {
+          g_object_unref (input);
+          return FALSE;
+        }
+    }
+
+  g_object_unref (input);
+  return TRUE;
+}
+
+static gboolean
+add_local_file_recursive (struct archive   *wa,
+                          GFile            *file,
+                          const gchar      *archive_path,
+                          RewriteTaskData  *data,
+                          guint64          *done_bytes,
+                          GError          **error)
+{
+  GFileInfo *info;
+  GFileType type;
+  gboolean ok = TRUE;
+
+  if (check_cancelled (data->cancellable, error))
+    return FALSE;
+
+  info = g_file_query_info (file,
+                            G_FILE_ATTRIBUTE_STANDARD_TYPE ","
+                            G_FILE_ATTRIBUTE_STANDARD_SIZE ","
+                            G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK ","
+                            G_FILE_ATTRIBUTE_STANDARD_SYMLINK_TARGET ","
+                            G_FILE_ATTRIBUTE_UNIX_MODE ","
+                            G_FILE_ATTRIBUTE_TIME_MODIFIED,
+                            G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                            NULL, error);
+  if (info == NULL)
+    return FALSE;
+
+  type = g_file_info_get_file_type (info);
+
+  if (g_file_info_get_is_symlink (info) ||
+      type == G_FILE_TYPE_SYMBOLIC_LINK)
+    {
+      struct archive_entry *entry = archive_entry_new ();
+      const gchar *target =
+        g_file_info_get_symlink_target (info);
+
+      archive_entry_set_pathname (entry, archive_path);
+      archive_entry_set_filetype (entry, AE_IFLNK);
+      archive_entry_set_perm (entry, 0777);
+      if (target != NULL)
+        archive_entry_set_symlink (entry, target);
+
+      if (archive_write_header (wa, entry) != ARCHIVE_OK)
+        {
+          set_libarchive_error (error, wa, _("Could not write the archive"));
+          ok = FALSE;
+        }
+      archive_entry_free (entry);
+    }
+  else if (type == G_FILE_TYPE_DIRECTORY)
+    {
+      struct archive_entry *entry = archive_entry_new ();
+      gchar *dir_path = g_strconcat (archive_path, "/", NULL);
+      GFileEnumerator *enumerator;
+
+      archive_entry_set_pathname (entry, dir_path);
+      archive_entry_set_filetype (entry, AE_IFDIR);
+      archive_entry_set_perm (entry, 0755);
+      archive_entry_set_mtime (entry,
+                               (time_t) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
+                               0);
+      if (archive_write_header (wa, entry) != ARCHIVE_OK)
+        {
+          set_libarchive_error (error, wa, _("Could not write the archive"));
+          archive_entry_free (entry);
+          g_free (dir_path);
+          g_object_unref (info);
+          return FALSE;
+        }
+      archive_entry_free (entry);
+
+      enumerator = g_file_enumerate_children (
+        file, G_FILE_ATTRIBUTE_STANDARD_NAME,
+        G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, error);
+      if (enumerator == NULL)
+        {
+          g_free (dir_path);
+          g_object_unref (info);
+          return FALSE;
+        }
+
+      while (ok)
+        {
+          GFileInfo *child_info;
+          GFile *child;
+          gchar *name;
+          gchar *child_path;
+
+          child_info = g_file_enumerator_next_file (enumerator, NULL, error);
+          if (child_info == NULL)
+            {
+              if (error != NULL && *error != NULL)
+                ok = FALSE;
+              break;
+            }
+
+          name = g_strdup (g_file_info_get_name (child_info));
+          child = g_file_get_child (file, name);
+          child_path = g_build_path ("/", archive_path, name, NULL);
+          g_free (name);
+          g_object_unref (child_info);
+
+          ok = add_local_file_recursive (wa, child, child_path, data,
+                                         done_bytes, error);
+          g_free (child_path);
+          g_object_unref (child);
+        }
+      g_object_unref (enumerator);
+      g_free (dir_path);
+    }
+  else if (type == G_FILE_TYPE_REGULAR)
+    {
+      ok = write_local_regular_file (wa, file, info, archive_path, data,
+                                     done_bytes, error);
+    }
+  else
+    {
+      /* FIFOs, sockets, devices: skip silently, like `tar` without
+       * --special-files would. */
+      ok = TRUE;
+    }
+
+  g_object_unref (info);
+  return ok;
+}
+
+static gboolean
+rewrite_archive_sync (RewriteTaskData *data, GError **error)
+{
+  struct archive *ra, *wa;
+  struct archive_entry *entry;
+  gchar *tmp_path;
+  int tmp_fd, r;
+  char buffer[64 * 1024];
+  guint64 done = 0;
+
+  if (data->format == NULL || !data->format->writable)
+    {
+      g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_READ_ONLY,
+                   _("This archive format cannot be modified"));
+      return FALSE;
+    }
+
+  tmp_path = g_strconcat (data->archive_path, ".XXXXXX", NULL);
+  tmp_fd = g_mkstemp (tmp_path);
+  if (tmp_fd < 0)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   _("Could not create a temporary file: %s"),
+                   g_strerror (errno));
+      g_free (tmp_path);
+      return FALSE;
+    }
+  close (tmp_fd);
+
+  ra = open_read_archive (data->archive_path, data->password, error);
+  if (ra == NULL)
+    {
+      g_unlink (tmp_path);
+      g_free (tmp_path);
+      return FALSE;
+    }
+
+  wa = archive_write_new ();
+  setup_write_archive (wa, data->format, data->compression_level,
+                       data->password);
+  r = archive_write_open_filename (wa, tmp_path);
+  if (r != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, wa, _("Could not write the archive"));
+      archive_read_free (ra);
+      archive_write_free (wa);
+      g_unlink (tmp_path);
+      g_free (tmp_path);
+      return FALSE;
+    }
+
+  /* Copy the entries that survive, applying renames. */
+  while ((r = archive_read_next_header (ra, &entry)) == ARCHIVE_OK)
+    {
+      const gchar *pathname = archive_entry_pathname_utf8 (entry);
+      gchar *key;
+      const gchar *new_name;
+
+      if (check_cancelled (data->cancellable, error))
+        goto cleanup;
+
+      if (pathname == NULL)
+        continue;
+      key = normalized_entry_path (pathname);
+
+      if (g_hash_table_contains (data->excludes, key))
+        {
+          g_free (key);
+          continue;
+        }
+
+      new_name = g_hash_table_lookup (data->renames, key);
+      if (new_name != NULL)
+        {
+          gboolean is_dir = archive_entry_filetype (entry) == AE_IFDIR;
+          gchar *renamed = is_dir ? g_strconcat (new_name, "/", NULL)
+                                  : g_strdup (new_name);
+          archive_entry_set_pathname (entry, renamed);
+          g_free (renamed);
+        }
+
+      if (archive_write_header (wa, entry) != ARCHIVE_OK)
+        {
+          set_libarchive_error (error, wa, _("Could not write the archive"));
+          g_free (key);
+          goto cleanup;
+        }
+
+      while (TRUE)
+        {
+          la_ssize_t n = archive_read_data (ra, buffer, sizeof (buffer));
+
+          if (n == 0)
+            break;
+          if (n < 0)
+            {
+              set_libarchive_error (error, ra,
+                                    _("Error while reading the archive"));
+              g_free (key);
+              goto cleanup;
+            }
+          if (archive_write_data (wa, buffer, (size_t) n) != n)
+            {
+              set_libarchive_error (error, wa,
+                                    _("Could not write the archive"));
+              g_free (key);
+              goto cleanup;
+            }
+          done += (guint64) n;
+          report_progress (data->progress_callback, data->progress_data,
+                           done, data->total_bytes, key);
+          if (check_cancelled (data->cancellable, error))
+            {
+              g_free (key);
+              goto cleanup;
+            }
+        }
+      g_free (key);
+    }
+
+  if (r != ARCHIVE_EOF)
+    {
+      set_libarchive_error (error, ra, _("Error while reading the archive"));
+      goto cleanup;
+    }
+
+  /* Append the new local files. */
+  for (GList *l = data->add_files; l != NULL; l = l->next)
+    {
+      GFile *file = l->data;
+      gchar *basename = g_file_get_basename (file);
+      gchar *archive_path;
+
+      if (data->add_dest != NULL && data->add_dest[0] != '\0')
+        archive_path = g_build_path ("/", data->add_dest, basename, NULL);
+      else
+        archive_path = g_strdup (basename);
+      g_free (basename);
+
+      if (!add_local_file_recursive (wa, file, archive_path, data,
+                                     &done, error))
+        {
+          g_free (archive_path);
+          goto cleanup;
+        }
+      g_free (archive_path);
+    }
+
+  if (archive_write_close (wa) != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, wa, _("Could not write the archive"));
+      goto cleanup;
+    }
+  archive_write_free (wa);
+  wa = NULL;
+  archive_read_free (ra);
+  ra = NULL;
+
+  /* Atomically replace the original (same directory). */
+  if (g_rename (tmp_path, data->archive_path) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   _("Could not replace the archive: %s"),
+                   g_strerror (errno));
+      g_unlink (tmp_path);
+      g_free (tmp_path);
+      return FALSE;
+    }
+
+  g_free (tmp_path);
+  report_progress (data->progress_callback, data->progress_data,
+                   data->total_bytes, data->total_bytes, NULL);
+  return TRUE;
+
+cleanup:
+  if (wa != NULL)
+    archive_write_free (wa);
+  if (ra != NULL)
+    archive_read_free (ra);
+  g_unlink (tmp_path);
+  g_free (tmp_path);
+  return FALSE;
+}
+
+static RewriteTaskData *
+rewrite_task_data_new (FrArchive *self)
+{
+  RewriteTaskData *data = g_new0 (RewriteTaskData, 1);
+
+  data->archive_path = g_file_get_path (self->file);
+  data->password = g_strdup (self->password);
+  data->format = fr_archive_get_writable_format (self);
+  data->compression_level = self->compression_level;
+  data->excludes = g_hash_table_new_full (g_str_hash, g_str_equal,
+                                          g_free, NULL);
+  data->renames = g_hash_table_new_full (g_str_hash, g_str_equal,
+                                         g_free, g_free);
+  data->add_dest = g_strdup ("");
+  data->total_bytes = self->total_size;
+  return data;
+}
+
+static void
+rewrite_thread_func (GTask        *task,
+                     gpointer      source_object,
+                     gpointer      task_data,
+                     GCancellable *cancellable)
+{
+  RewriteTaskData *data = task_data;
+  GError *error = NULL;
+  gboolean ok;
+
+  ok = rewrite_archive_sync (data, &error);
+  if (!ok)
+    g_task_return_error (task, error);
+  else
+    g_task_return_boolean (task, TRUE);
+}
+
+static void
+fr_archive_rewrite_async_internal (FrArchive          *self,
+                                   RewriteTaskData    *data,
+                                   GCancellable       *cancellable,
+                                   FrProgressCallback  progress_callback,
+                                   gpointer            progress_data,
+                                   GAsyncReadyCallback callback,
+                                   gpointer            user_data)
+{
+  GTask *task;
+
+  data->cancellable = cancellable != NULL ? g_object_ref (cancellable) : NULL;
+  data->progress_callback = progress_callback;
+  data->progress_data = progress_data;
+
+  task = g_task_new (self, cancellable, callback, user_data);
+  g_task_set_task_data (task, data, rewrite_task_data_free);
+  g_task_run_in_thread (task, rewrite_thread_func);
+  g_object_unref (task);
+}
+
+static gboolean
+fr_archive_rewrite_finish_internal (FrArchive    *self,
+                                    GAsyncResult *result,
+                                    GError      **error)
+{
+  gboolean ok;
+
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (result, self), FALSE);
+
+  ok = g_task_propagate_boolean (G_TASK (result), error);
+  if (ok && self->file != NULL)
+    {
+      self->archive_size = query_file_size (self->file);
+      g_object_notify_by_pspec (G_OBJECT (self),
+                                properties[PROP_ARCHIVE_SIZE]);
+    }
+  return ok;
+}
+
+void
+fr_archive_add_async (FrArchive         *self,
+                      GList             *files,
+                      const gchar       *dest_path,
+                      GCancellable      *cancellable,
+                      FrProgressCallback progress_callback,
+                      gpointer           progress_data,
+                      GAsyncReadyCallback callback,
+                      gpointer           user_data)
+{
+  RewriteTaskData *data;
+
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_return_if_fail (self->file != NULL);
+
+  data = rewrite_task_data_new (self);
+  g_free (data->add_dest);
+  data->add_dest = g_strdup (dest_path != NULL ? dest_path : "");
+
+  for (GList *l = files; l != NULL; l = l->next)
+    {
+      data->add_files = g_list_append (data->add_files,
+                                       g_object_ref (l->data));
+      data->total_bytes += local_file_total_size (l->data);
+    }
+
+  fr_archive_rewrite_async_internal (self, data, cancellable,
+                                     progress_callback, progress_data,
+                                     callback, user_data);
+}
+
+gboolean
+fr_archive_add_finish (FrArchive    *self,
+                       GAsyncResult *result,
+                       GError      **error)
+{
+  return fr_archive_rewrite_finish_internal (self, result, error);
+}
+
+void
+fr_archive_delete_async (FrArchive         *self,
+                         GPtrArray         *files,
+                         GCancellable      *cancellable,
+                         FrProgressCallback progress_callback,
+                         gpointer           progress_data,
+                         GAsyncReadyCallback callback,
+                         gpointer           user_data)
+{
+  RewriteTaskData *data;
+
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_return_if_fail (self->file != NULL);
+  g_return_if_fail (files != NULL);
+
+  data = rewrite_task_data_new (self);
+  for (guint i = 0; i < files->len; i++)
+    {
+      FrArchiveFile *file = g_ptr_array_index (files, i);
+      g_hash_table_add (data->excludes,
+                        g_strdup (fr_archive_file_get_full_path (file)));
+    }
+
+  fr_archive_rewrite_async_internal (self, data, cancellable,
+                                     progress_callback, progress_data,
+                                     callback, user_data);
+}
+
+gboolean
+fr_archive_delete_finish (FrArchive    *self,
+                          GAsyncResult *result,
+                          GError      **error)
+{
+  return fr_archive_rewrite_finish_internal (self, result, error);
+}
+
+void
+fr_archive_rename_async (FrArchive         *self,
+                         FrArchiveFile     *file,
+                         const gchar       *new_full_path,
+                         GCancellable      *cancellable,
+                         GAsyncReadyCallback callback,
+                         gpointer           user_data)
+{
+  RewriteTaskData *data;
+
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_return_if_fail (self->file != NULL);
+  g_return_if_fail (FR_IS_ARCHIVE_FILE (file));
+  g_return_if_fail (new_full_path != NULL);
+
+  data = rewrite_task_data_new (self);
+  g_hash_table_insert (data->renames,
+                       g_strdup (fr_archive_file_get_full_path (file)),
+                       g_strdup (new_full_path));
+
+  fr_archive_rewrite_async_internal (self, data, cancellable,
+                                     NULL, NULL, callback, user_data);
+}
+
+gboolean
+fr_archive_rename_finish (FrArchive    *self,
+                          GAsyncResult *result,
+                          GError      **error)
+{
+  return fr_archive_rewrite_finish_internal (self, result, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* Test integrity                                                     */
+
+typedef struct
+{
+  gchar            *path;
+  gchar            *password;
+  GCancellable     *cancellable;
+  FrProgressCallback progress_callback;
+  gpointer          progress_data;
+} TestTaskData;
+
+static void
+test_task_data_free (gpointer data)
+{
+  TestTaskData *task_data = data;
+
+  g_free (task_data->path);
+  g_free (task_data->password);
+  g_clear_object (&task_data->cancellable);
+  g_free (task_data);
+}
+
+static void
+test_thread_func (GTask        *task,
+                  gpointer      source_object,
+                  gpointer      task_data,
+                  GCancellable *cancellable)
+{
+  TestTaskData *data = task_data;
+  struct archive *a;
+  struct archive_entry *entry;
+  char buffer[64 * 1024];
+  GError *error = NULL;
+  int r;
+  guint count = 0;
+
+  a = open_read_archive (data->path, data->password, &error);
+  if (a == NULL)
+    {
+      g_task_return_error (task, error);
+      return;
+    }
+
+  if (archive_read_has_encrypted_entries (a) == 1 &&
+      (data->password == NULL || data->password[0] == '\0'))
+    {
+      /* Reading the headers may still work, but the data cannot be
+       * verified without the password. */
+      g_set_error (&error, FR_ARCHIVE_ERROR,
+                   FR_ARCHIVE_ERROR_PASSWORD_NEEDED,
+                   _("A password is needed to test this archive"));
+      archive_read_free (a);
+      g_task_return_error (task, error);
+      return;
+    }
+
+  while ((r = archive_read_next_header (a, &entry)) == ARCHIVE_OK)
+    {
+      count++;
+      if (check_cancelled (cancellable, &error))
+        {
+          archive_read_free (a);
+          g_task_return_error (task, error);
+          return;
+        }
+      if (data->progress_callback != NULL)
+        data->progress_callback (-1.0,
+                                 archive_entry_pathname_utf8 (entry),
+                                 data->progress_data);
+
+      while (TRUE)
+        {
+          la_ssize_t n = archive_read_data (a, buffer, sizeof (buffer));
+
+          if (n == 0)
+            break;
+          if (n < 0)
+            {
+              set_libarchive_error (&error, a,
+                                    _("The archive is damaged"));
+              archive_read_free (a);
+              g_task_return_error (task, error);
+              return;
+            }
+          if (check_cancelled (cancellable, &error))
+            {
+              archive_read_free (a);
+              g_task_return_error (task, error);
+              return;
+            }
+        }
+    }
+
+  archive_read_free (a);
+  if (r != ARCHIVE_EOF)
+    {
+      g_set_error (&error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
+                   _("The archive is damaged"));
+      g_task_return_error (task, error);
+      return;
+    }
+
+  if (data->progress_callback != NULL)
+    data->progress_callback (1.0, NULL, data->progress_data);
+  g_task_return_boolean (task, TRUE);
+}
+
+void
+fr_archive_test_async (FrArchive         *self,
+                       GCancellable      *cancellable,
+                       FrProgressCallback progress_callback,
+                       gpointer           progress_data,
+                       GAsyncReadyCallback callback,
+                       gpointer           user_data)
+{
+  TestTaskData *data;
+  GTask *task;
+
+  g_return_if_fail (FR_IS_ARCHIVE (self));
+  g_return_if_fail (self->file != NULL);
+
+  data = g_new0 (TestTaskData, 1);
+  data->path = g_file_get_path (self->file);
+  data->password = g_strdup (self->password);
+  data->cancellable = cancellable != NULL ? g_object_ref (cancellable) : NULL;
+  data->progress_callback = progress_callback;
+  data->progress_data = progress_data;
+
+  task = g_task_new (self, cancellable, callback, user_data);
+  g_task_set_task_data (task, data, test_task_data_free);
+  g_task_run_in_thread (task, test_thread_func);
+  g_object_unref (task);
+}
+
+gboolean
+fr_archive_test_finish (FrArchive    *self,
+                        GAsyncResult *result,
+                        GError      **error)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (result, self), FALSE);
+  return g_task_propagate_boolean (G_TASK (result), error);
+}

@@ -1,0 +1,39 @@
+/*
+ * File Roller (GTK 4) — minimal custom CSS.
+ *
+ * libadwaita philosophy: do not hard-code colours, do not fight the
+ * stylesheet of the toolkit. Everything that libadwaita can provide
+ * (.card, .boxed-list, .suggested-action, .destructive-action,
+ * .dim-label, .title-*, .linked, .circular, …) is used as-is.
+ * The only overrides below are layout metrics that have no class.
+ */
+
+/* Path-bar breadcrumbs: flat buttons with circular hover, like the
+ * location entry in GNOME Files. */
+.pathbar button {
+  padding: 4px 8px;
+  border-radius: 9999px;
+}
+.pathbar button:checked {
+  font-weight: bold;
+}
+
+/* File list rows (built by the GtkListView factory in C). */
+.file-row {
+  padding: 6px 12px;
+}
+
+/* Dim secondary label inside a row (path / owner). */
+.file-row .subtitle {
+  font-size: 0.85em;
+}
+
+/* Keep the bottom selection/progress bar compact. */
+.selection-bar {
+  padding: 6px 12px;
+}
+
+/* Empty-state pages get a little breathing room. */
+.status-page-actions {
+  margin-top: 12px;
+}

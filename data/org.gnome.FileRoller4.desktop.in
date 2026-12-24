@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=File Roller
+GenericName=Archive Manager
+Comment=Create and open archives
+Exec=file-roller-gtk4 %U
+Icon=org.gnome.FileRoller4
+Terminal=false
+Categories=GTK;Utility;Archiving;
+Keywords=archive;zip;tar;compress;extract;backup;
+StartupWMClass=org.gnome.FileRoller4
+DBusActivatable=true
+MimeType=application/zip;application/x-zip-compressed;application/x-tar;application/x-gtar;application/x-compressed-tar;application/x-bzip;application/x-bzip2;application/x-bzip-compressed-tar;application/x-gzip;application/x-xz;application/x-xz-compressed-tar;application/x-7z-compressed;application/x-rar;application/x-rar-compressed;application/x-zstd;application/x-lz4;application/x-cabinet;application/x-cbr;application/x-deb;application/x-rpm;application/x-lzma;application/x-lzip;application/x-lzop;application/x-grzip;application/x-compress;application/x-arj;application/x-ace;application/x-alz;application/x-zoo;application/x-iso9660-bootable;application/x-cd-image;
+Actions=NewArchive;
+X-GNOME-Bugzilla-Bugzilla=GNOME
+X-GNOME-Bugzilla-Product=File Roller
+X-GNOME-Bugzilla-Component=General
+
+[Desktop Action NewArchive]
+Name=New Archive
+Exec=file-roller-gtk4 --new
+

@@ -1,0 +1,169 @@
+#pragma once
+
+/* Private definitions shared between fr-window.c (construction,
+ * navigation, actions) and fr-window-ops.c (file operations).
+ * Not installed. */
+
+#include "fr-window.h"
+#include "fr-archive.h"
+#include "fr-dialogs.h"
+
+#include "fr-config.h"  /* must precede gi18n.h so _() uses our textdomain */
+#include <glib/gi18n.h>
+
+struct _FrWindow
+{
+  AdwApplicationWindow parent_instance;
+
+  FrArchive   *archive;
+  GSettings   *settings;
+  GCancellable *cancellable;
+  gboolean     busy;
+
+  /* Header bar */
+  GtkButton        *back_button;
+  GtkButton        *forward_button;
+  GtkButton        *add_button;
+  GtkButton        *extract_button;
+  GtkLabel         *extract_label;
+  GtkToggleButton  *search_button;
+  GtkMenuButton    *menu_button;
+  AdwWindowTitle   *title_widget;
+
+  /* Search */
+  GtkSearchBar    *search_bar;
+  GtkSearchEntry  *search_entry;
+  gchar           *search_query;      /* case-folded, NULL = no search */
+
+  /* Path bar */
+  GtkStack        *path_stack;
+  GtkBox          *path_box;
+  GtkBox          *path_buttons_box;
+  GtkEntry        *location_entry;
+  gchar           *current_path;      /* "" = archive root */
+
+  /* Navigation history: queues of gchar* folder paths */
+  GQueue           back_queue;
+  GQueue           forward_queue;
+
+  /* Main stack */
+  GtkStack        *main_stack;
+  AdwToastOverlay *toast_overlay;
+  GtkListView     *list_view;
+  GtkSpinner      *loading_spinner;
+  GtkBox          *recent_section;
+  GtkListBox      *recent_list;
+
+  /* Models: GListStore -> Sort -> Filter -> SingleSelection */
+  GtkSortListModel   *sort_model;
+  GtkFilterListModel *filter_model;
+  GtkCustomFilter    *custom_filter;
+  GtkCustomSorter    *custom_sorter;
+  GtkSingleSelection *selection;
+  gint                sort_column;    /* 0 name, 1 size, 2 modified, 3 path */
+  gboolean            sort_descending;
+
+  /* Bottom bar */
+  GtkStack        *bottom_stack;
+  GtkLabel        *selection_label;
+  GtkProgressBar  *progress_bar;
+  GtkLabel        *progress_label;
+
+  /* State */
+  GFile           *extract_dir;       /* last extraction folder, may be NULL */
+  GFile           *undo_backup;       /* backup before last deletion        */
+  GFile           *undo_archive;      /* archive the backup belongs to      */
+  GList           *pending_drop_files;/* GFiles dropped on the welcome page */
+};
+
+/* --- shared helpers implemented in fr-window.c --- */
+
+void        fr_window_begin_operation   (FrWindow    *self,
+                                         const gchar *label);
+void        fr_window_end_operation     (FrWindow    *self);
+void        fr_window_progress_callback (double       fraction,
+                                         const gchar *current_file,
+                                         gpointer     user_data);
+void        fr_window_show_toast        (FrWindow    *self,
+                                         const gchar *title,
+                                         const gchar *button_label,
+                                         const gchar *action_name,
+                                         GVariant    *action_target);
+void        fr_window_show_error        (FrWindow    *self,
+                                         const gchar *heading,
+                                         const gchar *message);
+void        fr_window_refresh_actions   (FrWindow    *self);
+void        fr_window_refresh_title     (FrWindow    *self);
+void        fr_window_refresh_pathbar   (FrWindow    *self);
+void        fr_window_update_visible_state (FrWindow *self);
+void        fr_window_filter_changed    (FrWindow    *self);
+void        fr_window_navigate_to       (FrWindow    *self,
+                                         const gchar *path);
+void        fr_window_reset_navigation  (FrWindow    *self);
+void        fr_window_after_load_success (FrWindow   *self);
+void        fr_window_reload_archive    (FrWindow    *self);
+void        fr_window_add_recent        (FrWindow    *self,
+                                         GFile       *file);
+void        fr_window_refresh_recents   (FrWindow    *self);
+gboolean    fr_window_file_is_selected  (FrWindow    *self,
+                                         FrArchiveFile *file);
+guint       fr_window_get_selected_files (FrWindow   *self,
+                                         GPtrArray  *out_array);
+gboolean    fr_window_entry_matches     (FrWindow    *self,
+                                         FrArchiveFile *file);
+GFile      *fr_window_get_extract_default_dir (FrWindow *self);
+gboolean    fr_window_delete_recursively (const gchar *path);
+void        fr_window_sort_changed      (FrWindow    *self);
+
+/* --- file operations implemented in fr-window-ops.c --- */
+
+void        fr_window_act_new           (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_open          (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_save_as       (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_extract       (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_add_files     (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_open_selected (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_copy          (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_cut           (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_delete        (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_rename        (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_test          (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_undo_delete   (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+void        fr_window_act_open_folder   (GSimpleAction *action,
+                                         GVariant      *parameter,
+                                         gpointer       user_data);
+
+void        fr_window_start_delete      (FrWindow   *self,
+                                         GPtrArray  *files);
+GPtrArray  *fr_window_build_extract_items (FrWindow    *self,
+                                           GPtrArray   *top_level_files,
+                                           const gchar *dest_abs_path,
+                                           gboolean     keep_structure);
+GdkContentProvider *fr_window_prepare_drag (FrWindow  *self,
+                                            GtkWidget *row);
+void        fr_window_handle_dropped_files (FrWindow *self,
+                                            GList    *files);

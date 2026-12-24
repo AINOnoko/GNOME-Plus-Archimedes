@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.gnome.FileRoller4</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-or-later</project_license>
+
+  <name>File Roller</name>
+  <summary>Archive manager for GNOME</summary>
+  <description>
+    <p>
+      File Roller lets you create and modify archives, view their
+      contents, and extract the files they contain.
+    </p>
+    <p>
+      This is the GTK 4 / libadwaita port of the original GTK 3
+      File Roller. It opens virtually every archive format through
+      libarchive — ZIP, 7z, tar and its compressed variants, RAR
+      (read-only), ISO images and many more — and supports
+      encrypted archives.
+    </p>
+  </description>
+
+  <provides>
+    <id>file-roller</id>
+    <binary>file-roller-gtk4</binary>
+  </provides>
+
+  <launchable type="desktop-id">org.gnome.FileRoller4.desktop</launchable>
+
+  <url type="homepage">https://gitlab.gnome.org/GNOME/file-roller</url>
+  <url type="bugtracker">https://gitlab.gnome.org/GNOME/file-roller/-/issues</url>
+
+  <categories>
+    <category>Utility</category>
+    <category>Archiving</category>
+  </categories>
+
+  <screenshots>
+    <screenshot type="default">
+      <image/>
+      <caption>Viewing the contents of an archive</caption>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="1.0.0" date="2026-12-24">
+      <description>
+        <p>First GTK 4 / libadwaita release.</p>
+        <ul>
+          <li>Ported from GTK 3 to GTK 4 and libadwaita</li>
+          <li>Replaced GtkTreeView with GtkListView</li>
+          <li>Replaced GtkFileChooserDialog with GtkFileDialog</li>
+          <li>Replaced GtkMessageDialog with AdwAlertDialog</li>
+          <li>Replaced GtkDialog with AdwDialog and toasts</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+
+  <content_rating type="oars-1.1"/>
+</component>

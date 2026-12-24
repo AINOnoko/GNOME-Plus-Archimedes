@@ -1,0 +1,9 @@
+#pragma once
+
+#define APP_ID "@APP_ID@"
+#define APP_NAME "@APP_NAME@"
+#define VERSION "@VERSION@"
+#define GETTEXT_PACKAGE "@GETTEXT_PACKAGE@"
+#define LOCALEDIR "@LOCALEDIR@"
+#define PKGDATADIR "@PKGDATADIR@"
+#define ICON_NAME "@ICON_NAME@"
