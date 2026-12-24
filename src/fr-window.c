@@ -1700,29 +1700,25 @@ act_help (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
   FrWindow *self = FR_WINDOW (user_data);
   GAppInfo *help_app;
-  GError *error = NULL;
   gboolean launched = FALSE;
 
   (void) action; (void) parameter;
 
-  /* Standard GNOME help URI. When no help viewer is installed this
-   * fails, and we fall back to a short usage dialog. */
+  /* Standard GNOME help URI. When no help viewer is installed we
+   * fall back to a short usage dialog. (gtk_show_uri is void in
+   * GTK 4, so probe for a "help" handler first.) */
   help_app = g_app_info_get_default_for_uri_scheme ("help");
   if (help_app != NULL)
     {
-      GList *uris = g_list_append (NULL,
-                                   (gpointer) "help:org.gnome.Archimedes");
-
-      launched = g_app_info_launch_uris (help_app, uris, NULL, &error);
-      g_list_free (uris);
+      gtk_show_uri (GTK_WINDOW (self), "help:org.gnome.Archimedes",
+                    GDK_CURRENT_TIME);
       g_object_unref (help_app);
+      launched = TRUE;
     }
 
   if (!launched)
     {
       AdwDialog *dialog;
-
-      g_clear_error (&error);
 
       dialog = adw_alert_dialog_new (
                  _("Archimedes Help"),
