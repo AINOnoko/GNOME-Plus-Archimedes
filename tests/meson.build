@@ -1,22 +1,20 @@
-# Backend roundtrip test: no GUI involved, links the archive
-# sources directly so it also runs headless in CI.
+# Backend roundtrip test: no GUI involved, links archimedes-core so it
+# also runs headless in CI.
 test_archive = executable('test-archive',
-  files('test-archive.c',
-        '../src/fr-archive.c',
-        '../src/fr-archive-file.c',
-        '../src/fr-xz-reader.c',
-        '../src/fr-zip-edit.c'),
-  include_directories : include_directories('../src'),
-  dependencies : [
-    glib_dep,
-    gio_dep,
-    gobject_dep,
-    libarchive_dep,
-    zlib_dep,
-    lzma_dep,
-  ],
+  files('test-archive.c'),
+  dependencies : [archimedes_core_dep],
 )
 
 test('archive-roundtrip', test_archive,
   timeout : 120,
+)
+
+# Timing harnesses (not tests).
+executable('bench-extract', files('bench-extract.c'),
+  dependencies : [archimedes_core_dep],
+  build_by_default : false,
+)
+executable('bench-zip-edit', files('bench-zip-edit.c'),
+  dependencies : [archimedes_core_dep],
+  build_by_default : false,
 )

@@ -154,6 +154,11 @@ gboolean     fr_archive_extract_finish   (FrArchive         *self,
                                           GAsyncResult      *result,
                                           GError           **error);
 
+/* Programmatic equivalent of ARCHIMEDES_EXTRACT_THREADS, taking
+ * precedence over it: 0 = automatic, 1 = sequential, N = a pool of N
+ * workers. Used by the built-in benchmark and self-test. */
+void         fr_archive_set_extract_threads (gint threads);
+
 /* Synchronous extraction of arbitrary items. Runs on the calling
  * thread; used for drag-and-drop out of the archive. Same
  * containment rules as fr_archive_extract_async(). */

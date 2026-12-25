@@ -1,28 +1,36 @@
-# Application sources, GResources and the backend object library shared
-# with the headless test.
+# Application sources, GResources and the archimedes-core static library
+# shared with the headless tests.
 
 configure_file(fr-config.h.in "${CMAKE_CURRENT_BINARY_DIR}/fr-config.h" @ONLY)
 
-# Backend (libarchive wrapper): compiled once, linked into the app and
-# into tests/test-archive. No GTK dependency by design.
-add_library(archimedes_backend OBJECT
+# archimedes-core: the non-GUI backend (libarchive wrapper, threaded xz
+# reader, ZIP fast path) plus the built-in self-test and benchmark.
+# Built once as a static library and linked into the app, the headless
+# tests and the timing harnesses. No GTK dependency by design.
+add_library(archimedes-core STATIC
   fr-archive.c
   fr-archive-file.c
   fr-xz-reader.c
   fr-zip-edit.c
+  fr-workload.c
+  fr-selftest.c
+  fr-benchmark.c
 )
+set_target_properties(archimedes-core PROPERTIES OUTPUT_NAME archimedes-core)
 if(ARCHIMEDES_LZMA_MT_ENABLED)
-  target_compile_definitions(archimedes_backend PRIVATE HAVE_LZMA_MT=1)
-  target_link_libraries(archimedes_backend PUBLIC PkgConfig::LZMA)
+  # PUBLIC: consumers (the test fixture builder, the benchmark dialog)
+  # look at the same macro.
+  target_compile_definitions(archimedes-core PUBLIC HAVE_LZMA_MT=1)
+  target_link_libraries(archimedes-core PUBLIC PkgConfig::LZMA)
 endif()
 # Large-file support on 32-bit targets (meson adds this by default).
-target_compile_definitions(archimedes_backend PUBLIC _FILE_OFFSET_BITS=64)
-target_include_directories(archimedes_backend PUBLIC
+target_compile_definitions(archimedes-core PUBLIC _FILE_OFFSET_BITS=64)
+target_include_directories(archimedes-core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CMAKE_CURRENT_BINARY_DIR}"
 )
 # archimedes_zlibng must come before libarchive: see cmake/ZlibNg.cmake.
-target_link_libraries(archimedes_backend PUBLIC
+target_link_libraries(archimedes-core PUBLIC
   PkgConfig::GLIB
   archimedes_zlibng
   PkgConfig::LIBARCHIVE
@@ -30,6 +38,11 @@ target_link_libraries(archimedes_backend PUBLIC
   project_arch_options
   project_opt_options
 )
+if(M_LIBRARY)
+  target_link_libraries(archimedes-core PUBLIC "${M_LIBRARY}")
+endif()
+# Backwards-compatible alias for out-of-tree scripts.
+add_library(archimedes_backend ALIAS archimedes-core)
 
 archimedes_add_gresources(archimedes-resources
   XML archimedes.gresource.xml
@@ -46,7 +59,7 @@ add_executable(archimedes
   fr-dialogs.c
 )
 target_link_libraries(archimedes PRIVATE
-  archimedes_backend
+  archimedes-core
   archimedes-resources
   PkgConfig::GTK4
   PkgConfig::ADWAITA

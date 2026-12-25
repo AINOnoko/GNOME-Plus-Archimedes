@@ -3196,19 +3196,31 @@ out:
 
 /* Reads ARCHIMEDES_EXTRACT_THREADS: 0/unset = automatic, 1 = always
  * sequential, N = force a pool of N workers (thresholds ignored). */
+static gint extract_threads_forced = 0;   /* fr_archive_set_extract_threads() */
+
+void
+fr_archive_set_extract_threads (gint threads)
+{
+  g_atomic_int_set (&extract_threads_forced,
+                    CLAMP (threads, 0, (gint) PARALLEL_MAX_WORKERS));
+}
+
 static gint
 extract_threads_override (void)
 {
   const gchar *env = g_getenv ("ARCHIMEDES_EXTRACT_THREADS");
   gchar *end = NULL;
   guint64 n;
+  gint forced = g_atomic_int_get (&extract_threads_forced);
 
+  if (forced > 0)
+    return forced;
   if (env == NULL || env[0] == '\0')
     return 0;
   n = g_ascii_strtoull (env, &end, 10);
   if (end == env || *end != '\0')
     return 0;
-  return (gint) CLAMP (n, 0, PARALLEL_MAX_WORKERS);
+  return (gint) MIN (n, (guint64) PARALLEL_MAX_WORKERS);
 }
 
 /* Decide how many workers to use for this extraction; 1 = sequential. */

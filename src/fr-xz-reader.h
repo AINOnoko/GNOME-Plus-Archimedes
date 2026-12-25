@@ -35,8 +35,21 @@ gboolean        fr_xz_mt_available   (void);
 /* Number of decoder threads that would be used (>= 1). */
 guint           fr_xz_mt_threads     (void);
 
+/* Programmatic equivalent of ARCHIMEDES_XZ_THREADS, taking precedence
+ * over it: 0 = automatic, 1 = libarchive's decoder, N = N threads.
+ * Used by the built-in benchmark; not meant for general use. */
+void            fr_xz_set_threads    (gint threads);
+
+/* How many times the threaded decoder has been started in this
+ * process (lets the self-test prove the fast path really ran). */
+guint           fr_xz_mt_open_count  (void);
+
 /* TRUE when the file starts with the .xz magic bytes. */
 gboolean        fr_xz_file_is_xz     (const gchar *path);
+
+/* Number of blocks in an .xz file (from its index), 0 when unknown or
+ * when the threaded decoder was not compiled in. */
+guint64         fr_xz_file_block_count (const gchar *path);
 
 /* Opens `path` through the threaded decoder and attaches it to the
  * already configured (formats/filters/passphrases) read handle `a`.

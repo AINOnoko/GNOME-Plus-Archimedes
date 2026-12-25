@@ -95,6 +95,18 @@ gboolean      fr_zip_editor_write      (FrZipEditor  *editor,
 gboolean      fr_zip_editor_end_file   (FrZipEditor  *editor,
                                         GError      **error);
 
+/* Replaces the archive comment written by commit (the original one is
+ * kept otherwise). `comment` is UTF-8/CP437 text up to 65535 bytes. */
+gboolean      fr_zip_editor_set_comment(FrZipEditor  *editor,
+                                        const gchar  *comment,
+                                        GError      **error);
+
+/* Convenience: sets the comment of an existing archive in place
+ * (central directory and end record are rewritten, nothing else). */
+gboolean      fr_zip_set_comment       (const gchar  *path,
+                                        const gchar  *comment,
+                                        GError      **error);
+
 /* Writes the central directory and the end records, fsyncs and makes
  * the result the archive (rename, or in place). On failure the
  * original archive is intact. */

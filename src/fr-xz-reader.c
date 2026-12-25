@@ -27,13 +27,31 @@ static const guint8 xz_magic[6] = { 0xFD, '7', 'z', 'X', 'Z', 0x00 };
 
 /* ARCHIMEDES_XZ_THREADS: unset/0 = automatic, 1 = plain libarchive,
  * N = N decoder threads. Mirrors ARCHIMEDES_EXTRACT_THREADS. */
+static gint xz_threads_forced = 0;   /* fr_xz_set_threads() */
+static gint xz_mt_opens = 0;
+
+void
+fr_xz_set_threads (gint threads)
+{
+  g_atomic_int_set (&xz_threads_forced, CLAMP (threads, 0, (gint) XZ_MAX_THREADS));
+}
+
+guint
+fr_xz_mt_open_count (void)
+{
+  return (guint) g_atomic_int_get (&xz_mt_opens);
+}
+
 static gint
 xz_threads_override (void)
 {
   const gchar *env = g_getenv ("ARCHIMEDES_XZ_THREADS");
   gchar *end = NULL;
   guint64 n;
+  gint forced = g_atomic_int_get (&xz_threads_forced);
 
+  if (forced > 0)
+    return forced;
   if (env == NULL || env[0] == '\0')
     return 0;
   n = g_ascii_strtoull (env, &end, 10);
@@ -302,6 +320,19 @@ fr_xz_reader_get_error (struct archive *a,
   return found;
 }
 
+guint64
+fr_xz_file_block_count (const gchar *path)
+{
+  int fd = open (path, O_RDONLY | O_CLOEXEC);
+  guint64 blocks;
+
+  if (fd < 0)
+    return 0;
+  blocks = xz_count_blocks (fd);
+  close (fd);
+  return blocks;
+}
+
 FrXzOpenResult
 fr_xz_reader_open (struct archive *a,
                    const gchar    *path,
@@ -378,6 +409,7 @@ fr_xz_reader_open (struct archive *a,
 
   g_debug ("xz: threaded decoder, %u thread(s), memlimit %" G_GUINT64_FORMAT " MiB",
            mt.threads, mt.memlimit_threading >> 20);
+  g_atomic_int_inc (&xz_mt_opens);
 
   g_mutex_lock (&readers_lock);
   if (readers == NULL)
@@ -405,6 +437,13 @@ gboolean
 fr_xz_mt_available (void)
 {
   return FALSE;
+}
+
+guint64
+fr_xz_file_block_count (const gchar *path)
+{
+  (void) path;
+  return 0;
 }
 
 gboolean

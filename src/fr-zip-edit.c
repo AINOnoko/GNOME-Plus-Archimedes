@@ -1523,6 +1523,48 @@ restore_tail (FrZipEditor *ed)
 }
 
 gboolean
+fr_zip_editor_set_comment (FrZipEditor  *ed,
+                           const gchar  *comment,
+                           GError      **error)
+{
+  gsize len = comment != NULL ? strlen (comment) : 0;
+
+  if (len > 0xFFFF)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                   _("The archive comment is too long"));
+      return FALSE;
+    }
+  g_free (ed->comment);
+  ed->comment = len > 0 ? g_memdup2 (comment, len) : NULL;
+  ed->comment_len = len;
+  return TRUE;
+}
+
+gboolean
+fr_zip_set_comment (const gchar  *path,
+                    const gchar  *comment,
+                    GError      **error)
+{
+  FrZipEditor *ed = fr_zip_editor_open (path);
+  gboolean ok;
+
+  if (ed == NULL)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                   _("This archive cannot be edited in place"));
+      return FALSE;
+    }
+  ok = fr_zip_editor_begin (ed, NULL, -1, NULL, NULL, NULL, error) &&
+       fr_zip_editor_set_comment (ed, comment, error) &&
+       fr_zip_editor_commit (ed, error);
+  if (!ok)
+    fr_zip_editor_abort (ed);
+  fr_zip_editor_free (ed);
+  return ok;
+}
+
+gboolean
 fr_zip_editor_commit (FrZipEditor  *ed,
                       GError      **error)
 {
