@@ -6,9 +6,12 @@
  * Run with `meson test`.
  */
 #include "../src/fr-archive.h"
+#include <archive.h>
+#include <archive_entry.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static GMainLoop *loop;
@@ -387,6 +390,252 @@ done:
   g_free(tar_prog); g_free(tar_path); g_free(src_dir); g_free(src); g_free(out_dir);
 }
 
+/* ------------------------------------------------------------------ */
+/* Parallel extraction (worker pool) checks                           */
+
+/* Fixture written with libarchive: nested folders (explicit and
+ * implicit), empty files, sizes from 1 byte to a few MiB, a symbolic
+ * link, and for tar also a hard link. Contents are deterministic so
+ * every extracted file can be checked against a SHA-256. */
+typedef struct {
+  const gchar *name;      /* archive path                              */
+  gsize        size;      /* regular file size; ignored for links/dirs */
+  const gchar *link;      /* symlink target                            */
+  const gchar *hardlink;  /* hard link target                          */
+  gboolean     dir;
+} FixSpec;
+
+static const FixSpec fixture[] = {
+  { "deep",                    0, NULL, NULL, TRUE  },
+  { "deep/a",                  0, NULL, NULL, TRUE  },
+  { "deep/a/b",                0, NULL, NULL, TRUE  },
+  { "deep/a/b/big1.bin",       (2u << 20) + 123, NULL, NULL, FALSE },
+  { "deep/a/big2.bin",         (1u << 20) + 7,   NULL, NULL, FALSE },
+  { "deep/mid.bin",            (640u << 10),     NULL, NULL, FALSE },
+  { "implicit/dir/one.txt",    1,                NULL, NULL, FALSE },
+  { "implicit/dir/empty.txt",  0,                NULL, NULL, FALSE },
+  { "implicit/page.bin",       4096,             NULL, NULL, FALSE },
+  { "implicit/page-1.bin",     4095,             NULL, NULL, FALSE },
+  { "implicit/page+1.bin",     4097,             NULL, NULL, FALSE },
+  { "root-empty.bin",          0,                NULL, NULL, FALSE },
+  { "root-small.bin",          65537,            NULL, NULL, FALSE },
+  { "root-big3.bin",           (1u << 20) + 1,   NULL, NULL, FALSE },
+  { "link-to-mid",             0, "deep/mid.bin", NULL, FALSE },
+  { "hard-to-small",           0, NULL, "root-small.bin", FALSE },
+};
+
+static guint8 *fixture_data (const FixSpec *f) {
+  /* Compressible but not trivial: a per-file LCG mixed with runs. */
+  guint8 *d = g_malloc (f->size + 1);
+  guint32 x = 0x9E3779B9u ^ g_str_hash (f->name);
+  for (gsize i = 0; i < f->size; i++) {
+    x = x * 1664525u + 1013904223u;
+    d[i] = (i & 64) ? (guint8) (x >> 24) : (guint8) ('a' + (x >> 29));
+  }
+  return d;
+}
+
+static gchar *fixture_sha256 (const FixSpec *f) {
+  guint8 *d = fixture_data (f);
+  gchar *s = g_compute_checksum_for_data (G_CHECKSUM_SHA256, d, f->size);
+  g_free (d);
+  return s;
+}
+
+static gboolean write_fixture (const gchar *path, const gchar *format, gboolean with_hardlink) {
+  struct archive *a = archive_write_new ();
+  gboolean ok = TRUE;
+  if (g_strcmp0 (format, "zip") == 0) archive_write_set_format_zip (a);
+  else archive_write_set_format_pax_restricted (a);
+  if (archive_write_open_filename (a, path) != ARCHIVE_OK) { printf ("  fixture: %s\n", archive_error_string (a)); archive_write_free (a); return FALSE; }
+  for (guint i = 0; i < G_N_ELEMENTS (fixture); i++) {
+    const FixSpec *f = &fixture[i];
+    struct archive_entry *e;
+    if (f->hardlink && !with_hardlink) continue;
+    e = archive_entry_new ();
+    archive_entry_set_pathname (e, f->name);
+    archive_entry_set_mtime (e, 1700000000 + i, 0);
+    if (f->dir) { archive_entry_set_filetype (e, AE_IFDIR); archive_entry_set_perm (e, 0755); }
+    else if (f->link) { archive_entry_set_filetype (e, AE_IFLNK); archive_entry_set_perm (e, 0777); archive_entry_set_symlink (e, f->link); }
+    else if (f->hardlink) { archive_entry_set_filetype (e, AE_IFREG); archive_entry_set_perm (e, 0644); archive_entry_set_hardlink (e, f->hardlink); archive_entry_set_size (e, 0); }
+    else { archive_entry_set_filetype (e, AE_IFREG); archive_entry_set_perm (e, 0644); archive_entry_set_size (e, f->size); }
+    if (archive_write_header (a, e) != ARCHIVE_OK) { printf ("  fixture %s: %s\n", f->name, archive_error_string (a)); ok = FALSE; }
+    else if (!f->dir && !f->link && !f->hardlink && f->size > 0) {
+      guint8 *d = fixture_data (f);
+      if (archive_write_data (a, d, f->size) != (la_ssize_t) f->size) ok = FALSE;
+      g_free (d);
+    }
+    archive_entry_free (e);
+  }
+  if (archive_write_close (a) != ARCHIVE_OK) ok = FALSE;
+  archive_write_free (a);
+  return ok;
+}
+
+/* Builds the item list for every entry of the archive, mirroring
+ * "extract all". */
+static GPtrArray *all_items (FrArchive *ar, const gchar *dest) {
+  GListStore *s = fr_archive_get_files (ar);
+  guint n = g_list_model_get_n_items (G_LIST_MODEL (s));
+  GPtrArray *items = g_ptr_array_new_with_free_func (fr_extract_item_free);
+  for (guint i = 0; i < n; i++) {
+    FrArchiveFile *f = g_list_model_get_item (G_LIST_MODEL (s), i);
+    gchar *t = g_build_filename (dest, fr_archive_file_get_full_path (f), NULL);
+    g_ptr_array_add (items, fr_extract_item_new (f, t));
+    g_free (t); g_object_unref (f);
+  }
+  return items;
+}
+
+static guint count_regular_files (const gchar *dir) {
+  GDir *d = g_dir_open (dir, 0, NULL); const gchar *n; guint c = 0;
+  if (!d) return 0;
+  while ((n = g_dir_read_name (d))) {
+    gchar *p = g_build_filename (dir, n, NULL);
+    if (g_file_test (p, G_FILE_TEST_IS_SYMLINK)) { /* not counted */ }
+    else if (g_file_test (p, G_FILE_TEST_IS_DIR)) c += count_regular_files (p);
+    else if (g_file_test (p, G_FILE_TEST_IS_REGULAR)) c++;
+    g_free (p);
+  }
+  g_dir_close (d);
+  return c;
+}
+
+/* Extracts `archive` into `dest` and verifies every fixture entry. */
+static void verify_extraction (const gchar *archive, const gchar *dest, const gchar *label, gboolean expect_hardlink) {
+  GError *error = NULL;
+  FrArchive *ar = fr_archive_new ();
+  GFile *f = g_file_new_for_path (archive);
+  gchar *msg;
+  guint expected_regular = 0;
+  fr_archive_set_file (ar, f);
+  gboolean ok = load_sync (ar, NULL, &error);
+  msg = g_strdup_printf ("%s: load", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  g_mkdir_with_parents (dest, 0755);
+  GPtrArray *items = all_items (ar, dest);
+  ok = fr_archive_extract_items_sync (ar, dest, items, NULL, &error);
+  msg = g_strdup_printf ("%s: extract %u items", label, items->len); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  for (guint i = 0; i < G_N_ELEMENTS (fixture); i++) {
+    const FixSpec *fx = &fixture[i];
+    gchar *p = g_build_filename (dest, fx->name, NULL);
+    if (fx->dir) {
+      msg = g_strdup_printf ("%s: directory %s", label, fx->name);
+      CHECK (g_file_test (p, G_FILE_TEST_IS_DIR), msg); g_free (msg);
+    } else if (fx->link) {
+      gchar *t = g_file_read_link (p, NULL);
+      msg = g_strdup_printf ("%s: symlink %s -> %s", label, fx->name, fx->link);
+      CHECK (t && g_strcmp0 (t, fx->link) == 0, msg); g_free (msg); g_free (t);
+    } else if (fx->hardlink) {
+      if (expect_hardlink) {
+        struct stat s1, s2; gchar *o = g_build_filename (dest, fx->hardlink, NULL);
+        msg = g_strdup_printf ("%s: hard link %s shares inode with %s", label, fx->name, fx->hardlink);
+        CHECK (stat (p, &s1) == 0 && stat (o, &s2) == 0 && s1.st_ino == s2.st_ino && s1.st_nlink >= 2, msg);
+        g_free (msg); g_free (o);
+        expected_regular++;
+      }
+    } else {
+      gchar *c = NULL; gsize l = 0;
+      gchar *want = fixture_sha256 (fx), *got = NULL;
+      if (g_file_get_contents (p, &c, &l, NULL)) got = g_compute_checksum_for_data (G_CHECKSUM_SHA256, (guint8 *) c, l);
+      msg = g_strdup_printf ("%s: sha256 %s (%" G_GSIZE_FORMAT " bytes)", label, fx->name, fx->size);
+      CHECK (l == fx->size && g_strcmp0 (want, got) == 0, msg); g_free (msg);
+      msg = g_strdup_printf ("%s: %s is a regular file, not a link", label, fx->name);
+      CHECK (g_file_test (p, G_FILE_TEST_IS_REGULAR) && !g_file_test (p, G_FILE_TEST_IS_SYMLINK), msg); g_free (msg);
+      g_free (c); g_free (want); g_free (got);
+      expected_regular++;
+    }
+    g_free (p);
+  }
+  msg = g_strdup_printf ("%s: no stray files (%u regular files)", label, expected_regular);
+  CHECK (count_regular_files (dest) == expected_regular, msg); g_free (msg);
+  g_ptr_array_free (items, TRUE);
+  g_object_unref (f); g_object_unref (ar);
+}
+
+typedef struct { GCancellable *cancellable; gint calls; } CancelCtx;
+static void cancel_on_progress (double fraction, const gchar *file, gpointer data) {
+  CancelCtx *c = data; (void) fraction; (void) file;
+  if (g_atomic_int_add (&c->calls, 1) == 0) g_cancellable_cancel (c->cancellable);
+}
+
+static void run_parallel_checks (const gchar *root) {
+  gchar *zip = g_build_filename (root, "pool.zip", NULL);
+  gchar *tar = g_build_filename (root, "pool.tar", NULL);
+  const gchar *saved = g_getenv ("ARCHIMEDES_EXTRACT_THREADS");
+  gchar *saved_copy = g_strdup (saved);
+
+  CHECK (write_fixture (zip, "zip", FALSE), "pool: write zip fixture (libarchive)");
+  CHECK (write_fixture (tar, "tar", TRUE), "pool: write tar fixture (libarchive)");
+
+  /* 1. Forced pool of 3 workers on a 2-CPU box or bigger: exercises
+   *    worker assignment, skipping, the post-pass for the symlink. */
+  g_setenv ("ARCHIMEDES_EXTRACT_THREADS", "3", TRUE);
+  { gchar *d = g_build_filename (root, "pool-out-3", NULL); verify_extraction (zip, d, "pool x3", FALSE); g_free (d); }
+  /* 2. Same archive, sequential path: both must agree. */
+  g_setenv ("ARCHIMEDES_EXTRACT_THREADS", "1", TRUE);
+  { gchar *d = g_build_filename (root, "pool-out-1", NULL); verify_extraction (zip, d, "pool x1", FALSE); g_free (d); }
+  /* 3. Automatic decision (this fixture is above both thresholds). */
+  g_unsetenv ("ARCHIMEDES_EXTRACT_THREADS");
+  { gchar *d = g_build_filename (root, "pool-out-auto", NULL); verify_extraction (zip, d, "pool auto", FALSE); g_free (d); }
+  /* 4. tar carries the hard link; it always takes the sequential path. */
+  g_setenv ("ARCHIMEDES_EXTRACT_THREADS", "3", TRUE);
+  { gchar *d = g_build_filename (root, "pool-out-tar", NULL); verify_extraction (tar, d, "tar hardlink", TRUE); g_free (d); }
+
+  /* 5. Cancellation: cancel from the first progress report; the
+   *    extraction must stop with G_IO_ERROR_CANCELLED and leave the
+   *    destination incomplete. */
+  {
+    GError *error = NULL;
+    FrArchive *ar = fr_archive_new ();
+    GFile *f = g_file_new_for_path (zip);
+    gchar *d = g_build_filename (root, "pool-out-cancel", NULL);
+    CancelCtx cc = { g_cancellable_new (), 0 };
+    Wait w = { NULL };
+    fr_archive_set_file (ar, f);
+    if (load_sync (ar, NULL, &error)) {
+      g_mkdir_with_parents (d, 0755);
+      GPtrArray *items = all_items (ar, d);
+      fr_archive_extract_async (ar, d, items, cc.cancellable, cancel_on_progress, &cc, wait_cb, &w);
+      g_main_loop_run (loop);
+      gboolean ok = fr_archive_extract_finish (ar, w.result, &error);
+      CHECK (!ok && error && g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED), "pool: cancellation reports G_IO_ERROR_CANCELLED");
+      CHECK (cc.calls >= 1, "pool: progress callback was invoked");
+      CHECK (count_regular_files (d) < 11, "pool: cancelled extraction did not write everything");
+      if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+      g_clear_object (&w.result);
+      g_ptr_array_free (items, TRUE);
+    } else { CHECK (FALSE, "pool: load for cancellation test"); g_clear_error (&error); }
+    g_object_unref (cc.cancellable); g_object_unref (f); g_object_unref (ar); g_free (d);
+  }
+
+  /* 6. Pre-cancelled: nothing at all must be written. */
+  {
+    GError *error = NULL;
+    FrArchive *ar = fr_archive_new ();
+    GFile *f = g_file_new_for_path (zip);
+    gchar *d = g_build_filename (root, "pool-out-precancel", NULL);
+    GCancellable *c = g_cancellable_new ();
+    fr_archive_set_file (ar, f);
+    if (load_sync (ar, NULL, &error)) {
+      g_mkdir_with_parents (d, 0755);
+      GPtrArray *items = all_items (ar, d);
+      g_cancellable_cancel (c);
+      gboolean ok = fr_archive_extract_items_sync (ar, d, items, c, &error);
+      CHECK (!ok && error && g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED), "pool: pre-cancelled extraction is refused");
+      CHECK (count_regular_files (d) == 0, "pool: pre-cancelled extraction wrote nothing");
+      g_clear_error (&error);
+      g_ptr_array_free (items, TRUE);
+    } else { CHECK (FALSE, "pool: load for pre-cancel test"); g_clear_error (&error); }
+    g_object_unref (c); g_object_unref (f); g_object_unref (ar); g_free (d);
+  }
+
+  if (saved_copy) g_setenv ("ARCHIMEDES_EXTRACT_THREADS", saved_copy, TRUE);
+  else g_unsetenv ("ARCHIMEDES_EXTRACT_THREADS");
+  g_free (saved_copy); g_free (zip); g_free (tar);
+}
+
 int main (void) {
   GError *error = NULL;
   gchar *root = g_dir_make_tmp ("frtestXXXXXX", &error);
@@ -562,6 +811,7 @@ int main (void) {
   /* ---- performance refactoring regression checks -------------- */
   run_collect_checks(root);
   run_sparse_checks(root);
+  run_parallel_checks(root);
 
   printf("\n%s (%d failures)\n", failures?"FAILURES":"ALL OK", failures);
   return failures;
