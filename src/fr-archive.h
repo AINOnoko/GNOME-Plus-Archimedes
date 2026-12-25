@@ -73,6 +73,16 @@ FrExtractItem *fr_extract_item_new  (FrArchiveFile *file,
                                      const gchar   *target_path);
 void           fr_extract_item_free (gpointer item);
 
+/* Expand a selection into the complete list of items to extract:
+ * every selected entry plus all descendants of selected directories.
+ * `target_roots` is parallel to `top_level_files` and holds the
+ * on-disk path for each top entry (a NULL entry skips that top).
+ * Descendants are placed below their top's root with their relative
+ * path sanitized. Runs in a single pass over the listing. */
+GPtrArray     *fr_archive_collect_extract_items (FrArchive *self,
+                                                 GPtrArray *top_level_files,
+                                                 GPtrArray *target_roots);
+
 /* Called from the worker thread during long operations. Callbacks
  * that touch the UI must marshal back to the main context. */
 typedef void (*FrProgressCallback) (double       fraction,

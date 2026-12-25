@@ -73,6 +73,16 @@ struct _FrWindow
   GtkProgressBar  *progress_bar;
   GtkLabel        *progress_label;
 
+  /* Worker → main thread progress marshaling. The worker only
+   * stores the newest values; one rate-limited main-loop source
+   * pushes them into the widgets (see fr_window_progress_callback). */
+  GMutex           progress_lock;
+  double           progress_fraction;
+  gchar           *progress_file;
+  gboolean         progress_file_dirty;
+  guint            progress_source;    /* pending source id, 0 = none */
+  gint64           progress_shown_at;  /* monotonic µs of last UI push */
+
   /* State */
   GFile           *extract_dir;       /* last extraction folder, may be NULL */
   GFile           *undo_backup;       /* backup before last deletion        */

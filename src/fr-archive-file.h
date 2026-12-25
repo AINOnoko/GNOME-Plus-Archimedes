@@ -44,6 +44,16 @@ const gchar *fr_archive_file_get_mime_type        (FrArchiveFile *self);
 
 /* Parent folder inside the archive, "" for the root. */
 gchar       *fr_archive_file_get_parent_path      (FrArchiveFile *self);
+/* Same, without a copy (valid as long as the object lives). */
+const gchar *fr_archive_file_peek_parent_path     (FrArchiveFile *self);
+
+/* Cached helpers for the list view. Natural-order collation key of
+ * the display name (g_utf8_collate_key_for_filename, so "file2"
+ * sorts before "file10") and the human readable description shown
+ * in the Type column. Both are computed on first use and must only
+ * be called from the main thread. */
+const gchar *fr_archive_file_get_collate_key      (FrArchiveFile *self);
+const gchar *fr_archive_file_get_description      (FrArchiveFile *self);
 
 /* Normalize a raw entry path coming from an archive into a path that
  * is safe to join below a destination directory: leading "/" and

@@ -192,7 +192,6 @@ fr_window_get_extract_default_dir (FrWindow *self)
 gboolean
 fr_window_entry_matches (FrWindow *self, FrArchiveFile *file)
 {
-  gchar *parent;
   gboolean matches;
 
   if (file == NULL || !FR_IS_ARCHIVE_FILE (file))
@@ -206,10 +205,8 @@ fr_window_entry_matches (FrWindow *self, FrArchiveFile *file)
       return matches;
     }
 
-  parent = fr_archive_file_get_parent_path (file);
-  matches = g_strcmp0 (parent, self->current_path) == 0;
-  g_free (parent);
-  return matches;
+  return g_strcmp0 (fr_archive_file_peek_parent_path (file),
+                    self->current_path) == 0;
 }
 
 static gboolean
@@ -218,23 +215,6 @@ filter_func (gpointer item, gpointer user_data)
   FrWindow *self = user_data;
 
   return fr_window_entry_matches (self, FR_ARCHIVE_FILE (item));
-}
-
-static gchar *
-file_description_text (FrArchiveFile *file)
-{
-  if (fr_archive_file_get_is_link (file) &&
-      fr_archive_file_get_link_target (file) != NULL)
-    return g_strdup_printf ("→ %s", fr_archive_file_get_link_target (file));
-
-  if (fr_archive_file_get_owner (file) != NULL &&
-      fr_archive_file_get_group (file) != NULL)
-    return g_strdup_printf ("%s · %s",
-                            fr_archive_file_get_owner (file),
-                            fr_archive_file_get_group (file));
-
-  return g_content_type_get_description (
-           fr_archive_file_get_mime_type (file));
 }
 
 static gint
@@ -265,36 +245,25 @@ compare_files (FrArchiveFile *fa, FrArchiveFile *fb, gint key)
         break;
       }
     case SORT_BY_TYPE:
-      {
-        gchar *ta = file_description_text (fa);
-        gchar *tb = file_description_text (fb);
-        result = g_strcmp0 (ta, tb);
-        g_free (ta);
-        g_free (tb);
-        break;
-      }
+      /* Cached description: the old version built two strings (and
+       * queried the shared-mime database) on every comparison. */
+      result = g_strcmp0 (fr_archive_file_get_description (fa),
+                          fr_archive_file_get_description (fb));
+      break;
     case SORT_BY_NAME:
     default:
-      {
-        gchar *na = g_utf8_casefold (fr_archive_file_get_name (fa), -1);
-        gchar *nb = g_utf8_casefold (fr_archive_file_get_name (fb), -1);
-        result = g_strcmp0 (na, nb);
-        g_free (na);
-        g_free (nb);
-        if (result == 0)
-          result = g_strcmp0 (fr_archive_file_get_name (fa),
-                              fr_archive_file_get_name (fb));
-        break;
-      }
+      break;
     }
 
-  if (result == 0 && key != SORT_BY_NAME)
+  if (result == 0)
     {
-      gchar *na = g_utf8_casefold (fr_archive_file_get_name (fa), -1);
-      gchar *nb = g_utf8_casefold (fr_archive_file_get_name (fb), -1);
-      result = g_strcmp0 (na, nb);
-      g_free (na);
-      g_free (nb);
+      /* Natural order ("file2" < "file10"), case-insensitive, with a
+       * cached collation key: no allocation per comparison. */
+      result = strcmp (fr_archive_file_get_collate_key (fa),
+                       fr_archive_file_get_collate_key (fb));
+      if (result == 0)
+        result = g_strcmp0 (fr_archive_file_get_name (fa),
+                            fr_archive_file_get_name (fb));
     }
 
   return result;
@@ -793,9 +762,8 @@ column_factory_bind (GtkSignalListItemFactory *factory,
         }
       break;
     case COL_TYPE:
-      text = file_description_text (file);
-      gtk_label_set_text (GTK_LABEL (label), text != NULL ? text : "");
-      g_free (text);
+      gtk_label_set_text (GTK_LABEL (label),
+                          fr_archive_file_get_description (file));
       break;
     case COL_MODIFIED:
       if (fr_archive_file_get_modified (file) > 0)
@@ -1254,12 +1222,10 @@ folder_exists_in_archive (FrWindow *self, const gchar *path)
     {
       FrArchiveFile *file = FR_ARCHIVE_FILE (
         g_list_model_get_item (G_LIST_MODEL (store), i));
-      gchar *parent = fr_archive_file_get_parent_path (file);
       gboolean exists =
-        g_strcmp0 (parent, path) == 0 ||
+        g_strcmp0 (fr_archive_file_peek_parent_path (file), path) == 0 ||
         (fr_archive_file_get_is_directory (file) &&
          g_strcmp0 (fr_archive_file_get_full_path (file), path) == 0);
-      g_free (parent);
       g_object_unref (file);
       if (exists)
         return TRUE;
@@ -1340,31 +1306,42 @@ clear_search_clicked (GtkButton *button, gpointer user_data)
 /* ------------------------------------------------------------------ */
 /* Operations: progress, toasts, errors, reload                       */
 
-typedef struct
-{
-  FrWindow *window;
-  double    fraction;
-  gchar    *current_file;
-} ProgressUpdate;
+/* Minimum interval between two pushes into the progress widgets.
+ * The backend reports after every 64 KiB block, i.e. ~16000 times
+ * per GiB; without a limit each report allocated a message, woke
+ * the main loop and relaid out the label, and the main loop fell
+ * behind on fast disks. */
+#define PROGRESS_INTERVAL_US (G_USEC_PER_SEC / 30)
 
 static gboolean
-progress_idle (gpointer user_data)
+progress_source_func (gpointer user_data)
 {
-  ProgressUpdate *update = user_data;
+  FrWindow *self = user_data;
+  double fraction;
+  gchar *file = NULL;
 
-  if (update->fraction >= 0)
-    gtk_progress_bar_set_fraction (update->window->progress_bar,
-                                   update->fraction);
-  else
-    gtk_progress_bar_pulse (update->window->progress_bar);
+  g_mutex_lock (&self->progress_lock);
+  self->progress_source = 0;
+  self->progress_shown_at = g_get_monotonic_time ();
+  fraction = self->progress_fraction;
+  if (self->progress_file_dirty)
+    {
+      file = g_strdup (self->progress_file);
+      self->progress_file_dirty = FALSE;
+    }
+  g_mutex_unlock (&self->progress_lock);
 
-  if (update->current_file != NULL)
-    gtk_label_set_text (update->window->progress_label,
-                        update->current_file);
+  if (self->progress_bar != NULL)
+    {
+      if (fraction >= 0)
+        gtk_progress_bar_set_fraction (self->progress_bar, fraction);
+      else
+        gtk_progress_bar_pulse (self->progress_bar);
+      if (file != NULL)
+        gtk_label_set_text (self->progress_label, file);
+    }
 
-  g_free (update->current_file);
-  g_object_unref (update->window);
-  g_free (update);
+  g_free (file);
   return G_SOURCE_REMOVE;
 }
 
@@ -1374,13 +1351,34 @@ fr_window_progress_callback (double       fraction,
                              gpointer     user_data)
 {
   FrWindow *self = user_data;
-  ProgressUpdate *update = g_new0 (ProgressUpdate, 1);
 
-  update->window = g_object_ref (self);
-  update->fraction = fraction;
-  update->current_file = g_strdup (current_file);
-  /* Worker thread → main thread marshaling. */
-  g_main_context_invoke (NULL, progress_idle, update);
+  /* Called on the worker thread: record the newest state and make
+   * sure exactly one main-loop source is pending, scheduled no
+   * earlier than PROGRESS_INTERVAL_US after the previous push. */
+  g_mutex_lock (&self->progress_lock);
+  self->progress_fraction = fraction;
+  if (current_file != NULL &&
+      g_strcmp0 (current_file, self->progress_file) != 0)
+    {
+      g_free (self->progress_file);
+      self->progress_file = g_strdup (current_file);
+      self->progress_file_dirty = TRUE;
+    }
+  if (self->progress_source == 0)
+    {
+      gint64 elapsed = g_get_monotonic_time () - self->progress_shown_at;
+      guint delay_ms = 0;
+
+      if (elapsed < PROGRESS_INTERVAL_US)
+        delay_ms = (guint) ((PROGRESS_INTERVAL_US - elapsed) / 1000) + 1;
+      /* g_timeout_add_full() is safe from any thread; the source is
+       * attached to the default main context (the GTK one). */
+      self->progress_source =
+        g_timeout_add_full (G_PRIORITY_DEFAULT, delay_ms,
+                            progress_source_func,
+                            g_object_ref (self), g_object_unref);
+    }
+  g_mutex_unlock (&self->progress_lock);
 }
 
 void
@@ -1392,6 +1390,21 @@ fr_window_begin_operation (FrWindow *self, const gchar *label)
 
   g_clear_object (&self->cancellable);
   self->cancellable = g_cancellable_new ();
+
+  /* Forget leftovers of the previous operation so that a late
+   * source cannot overwrite the new label and the first report of
+   * the new run is always pushed. */
+  g_mutex_lock (&self->progress_lock);
+  if (self->progress_source != 0)
+    {
+      g_source_remove (self->progress_source);
+      self->progress_source = 0;
+    }
+  g_clear_pointer (&self->progress_file, g_free);
+  self->progress_file_dirty = FALSE;
+  self->progress_fraction = 0.0;
+  self->progress_shown_at = 0;
+  g_mutex_unlock (&self->progress_lock);
 
   gtk_label_set_text (self->progress_label, label != NULL ? label : "");
   gtk_progress_bar_set_fraction (self->progress_bar, 0.0);
@@ -2417,6 +2430,17 @@ fr_window_dispose (GObject *object)
   FrWindow *self = FR_WINDOW (object);
 
   fr_window_clear_undo (self);
+  g_mutex_lock (&self->progress_lock);
+  if (self->progress_source != 0)
+    {
+      g_source_remove (self->progress_source);
+      self->progress_source = 0;
+    }
+  g_mutex_unlock (&self->progress_lock);
+  /* Template children go away with the widget tree; a late progress
+   * source must not touch them. */
+  self->progress_bar = NULL;
+  self->progress_label = NULL;
   g_clear_object (&self->archive);
   g_clear_object (&self->settings);
   g_clear_object (&self->cancellable);
@@ -2434,11 +2458,23 @@ fr_window_dispose (GObject *object)
 }
 
 static void
+fr_window_finalize (GObject *object)
+{
+  FrWindow *self = FR_WINDOW (object);
+
+  g_free (self->progress_file);
+  g_mutex_clear (&self->progress_lock);
+
+  G_OBJECT_CLASS (fr_window_parent_class)->finalize (object);
+}
+
+static void
 fr_window_class_init (FrWindowClass *klass)
 {
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
   object_class->dispose = fr_window_dispose;
+  object_class->finalize = fr_window_finalize;
 }
 
 static void
@@ -2451,6 +2487,7 @@ fr_window_init (FrWindow *self)
   g_queue_init (&self->back_queue);
   g_queue_init (&self->forward_queue);
   self->current_path = g_strdup ("");
+  g_mutex_init (&self->progress_lock);
 
   self->settings = g_settings_new (APP_ID);
   self->archive = fr_archive_new ();

@@ -110,67 +110,21 @@ fr_window_build_extract_items (FrWindow    *self,
                                const gchar *dest_abs_path,
                                gboolean     keep_structure)
 {
-  GPtrArray *items =
-    g_ptr_array_new_with_free_func (fr_extract_item_free);
-  GHashTable *seen = g_hash_table_new_full (g_str_hash, g_str_equal,
-                                            g_free, NULL);
-  GListStore *store = fr_archive_get_files (self->archive);
-  guint n = g_list_model_get_n_items (G_LIST_MODEL (store));
+  /* Only the on-disk root of each selected entry depends on window
+   * state (current folder, flatten flag); expanding directories into
+   * their descendants is done by the backend in one linear pass. */
+  GPtrArray *roots = g_ptr_array_new_full (top_level_files->len, g_free);
+  GPtrArray *items;
 
   for (guint i = 0; i < top_level_files->len; i++)
-    {
-      FrArchiveFile *top = g_ptr_array_index (top_level_files, i);
-      const gchar *top_path = fr_archive_file_get_full_path (top);
-      gchar *target_root = target_root_for_file (self, top, dest_abs_path,
-                                                 keep_structure);
+    g_ptr_array_add (roots,
+                     target_root_for_file (self,
+                                           g_ptr_array_index (top_level_files, i),
+                                           dest_abs_path, keep_structure));
 
-      if (target_root == NULL)
-        continue;
-
-      if (!g_hash_table_contains (seen, top_path))
-        {
-          g_hash_table_add (seen, g_strdup (top_path));
-          g_ptr_array_add (items, fr_extract_item_new (top, target_root));
-        }
-
-      if (fr_archive_file_get_is_directory (top))
-        {
-          gsize top_len = strlen (top_path);
-
-          for (guint j = 0; j < n; j++)
-            {
-              FrArchiveFile *entry = FR_ARCHIVE_FILE (
-                g_list_model_get_item (G_LIST_MODEL (store), j));
-              const gchar *entry_path =
-                fr_archive_file_get_full_path (entry);
-              gboolean descendant =
-                g_str_has_prefix (entry_path, top_path) &&
-                entry_path[top_len] == '/';
-
-              if (descendant &&
-                  !g_hash_table_contains (seen, entry_path))
-                {
-                  gchar *safe = fr_archive_file_sanitize_path (
-                    entry_path + top_len + 1);
-
-                  if (safe != NULL)
-                    {
-                      gchar *target = g_build_filename (target_root, safe,
-                                                        NULL);
-                      g_hash_table_add (seen, g_strdup (entry_path));
-                      g_ptr_array_add (items,
-                                       fr_extract_item_new (entry, target));
-                      g_free (target);
-                      g_free (safe);
-                    }
-                }
-              g_object_unref (entry);
-            }
-        }
-      g_free (target_root);
-    }
-
-  g_hash_table_destroy (seen);
+  items = fr_archive_collect_extract_items (self->archive, top_level_files,
+                                            roots);
+  g_ptr_array_unref (roots);
   return items;
 }
 
@@ -1144,17 +1098,38 @@ extract_start (ExtractCtx *ctx)
   FrWindow *self = ctx->window;
   gchar *dest_path;
 
-  /* Drop items the user chose to skip. */
-  for (gint i = (gint) ctx->items->len - 1; i >= 0; i--)
-    {
-      FrExtractItem *item = g_ptr_array_index (ctx->items, (guint) i);
+  /* Drop items the user chose to skip. Compact in place: removing
+   * one index at a time shifts the tail every time, which is
+   * quadratic for large selections. */
+  {
+    gboolean skip_existing = g_strcmp0 (ctx->policy, "skip") == 0;
+    guint kept = 0;
 
-      if (item->target_path == NULL ||
-          (g_strcmp0 (ctx->policy, "skip") == 0 &&
-           g_file_test (item->target_path, G_FILE_TEST_EXISTS) &&
-           !g_file_test (item->target_path, G_FILE_TEST_IS_DIR)))
-        g_ptr_array_remove_index (ctx->items, (guint) i);
-    }
+    for (guint i = 0; i < ctx->items->len; i++)
+      {
+        FrExtractItem *item = g_ptr_array_index (ctx->items, i);
+        gboolean drop;
+
+        drop = item->target_path == NULL ||
+               (skip_existing &&
+                g_file_test (item->target_path, G_FILE_TEST_EXISTS) &&
+                !g_file_test (item->target_path, G_FILE_TEST_IS_DIR));
+        if (drop)
+          fr_extract_item_free (item);
+        else
+          g_ptr_array_index (ctx->items, kept++) = item;
+      }
+    if (kept < ctx->items->len)
+      {
+        /* The surviving pointers were moved down; the stale tail
+         * slots must not be freed a second time. */
+        GDestroyNotify free_func = fr_extract_item_free;
+
+        g_ptr_array_set_free_func (ctx->items, NULL);
+        g_ptr_array_set_size (ctx->items, (gint) kept);
+        g_ptr_array_set_free_func (ctx->items, free_func);
+      }
+  }
 
   if (g_strcmp0 (ctx->policy, "rename") == 0)
     {
@@ -1874,12 +1849,11 @@ rename_dialog_apply (GtkButton *button, gpointer user_data)
       {
         FrArchiveFile *entry = FR_ARCHIVE_FILE (
           g_list_model_get_item (G_LIST_MODEL (store), i));
-        gchar *entry_parent = fr_archive_file_get_parent_path (entry);
         gboolean clash = entry != ctx->file &&
-                         g_strcmp0 (entry_parent, parent) == 0 &&
+                         g_strcmp0 (fr_archive_file_peek_parent_path (entry),
+                                    parent) == 0 &&
                          g_strcmp0 (fr_archive_file_get_name (entry),
                                     new_name) == 0;
-        g_free (entry_parent);
         g_object_unref (entry);
         if (clash)
           {

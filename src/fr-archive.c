@@ -246,6 +246,117 @@ fr_extract_item_free (gpointer item_ptr)
   g_free (item);
 }
 
+/* Build the full list of entries to extract from a set of top-level
+ * selections in a single pass over the archive listing.
+ *
+ * For every entry the ancestors "a", "a/b", "a/b/c", ... are looked
+ * up in a hash of the selected directories, so the cost is
+ * O(n * depth) instead of O(selected_dirs * n). When two selected
+ * directories both contain an entry (e.g. "a" and "a/b" are both
+ * selected) the one that comes first in `top_level_files` wins,
+ * which keeps the behaviour of the previous nested-loop version. */
+GPtrArray *
+fr_archive_collect_extract_items (FrArchive *self,
+                                  GPtrArray *top_level_files,
+                                  GPtrArray *target_roots)
+{
+  GPtrArray *items;
+  GHashTable *seen;
+  GHashTable *dir_index;    /* top path -> index + 1 into tops  */
+  GListModel *model;
+  guint n;
+
+  g_return_val_if_fail (FR_IS_ARCHIVE (self), NULL);
+  g_return_val_if_fail (top_level_files != NULL, NULL);
+  g_return_val_if_fail (target_roots != NULL, NULL);
+  g_return_val_if_fail (target_roots->len == top_level_files->len, NULL);
+
+  items = g_ptr_array_new_with_free_func (fr_extract_item_free);
+  seen = g_hash_table_new (g_str_hash, g_str_equal);
+  dir_index = g_hash_table_new (g_str_hash, g_str_equal);
+  model = G_LIST_MODEL (self->files);
+  n = g_list_model_get_n_items (model);
+
+  for (guint i = 0; i < top_level_files->len; i++)
+    {
+      FrArchiveFile *top = g_ptr_array_index (top_level_files, i);
+      const gchar *top_path = fr_archive_file_get_full_path (top);
+      const gchar *root = g_ptr_array_index (target_roots, i);
+
+      if (root == NULL || top_path == NULL || top_path[0] == '\0')
+        continue;
+
+      if (g_hash_table_add (seen, (gpointer) top_path))
+        g_ptr_array_add (items, fr_extract_item_new (top, root));
+
+      if (fr_archive_file_get_is_directory (top) &&
+          !g_hash_table_contains (dir_index, top_path))
+        g_hash_table_insert (dir_index, (gpointer) top_path,
+                             GUINT_TO_POINTER (i + 1));
+    }
+
+  if (g_hash_table_size (dir_index) == 0)
+    goto out;
+
+  for (guint j = 0; j < n; j++)
+    {
+      FrArchiveFile *entry = g_list_model_get_item (model, j);
+      const gchar *entry_path = fr_archive_file_get_full_path (entry);
+      guint best = 0;
+      gsize best_len = 0;
+      gchar *prefix;
+
+      if (entry_path == NULL || g_hash_table_contains (seen, entry_path))
+        {
+          g_object_unref (entry);
+          continue;
+        }
+
+      /* Try every ancestor; keep the one with the lowest index. */
+      prefix = g_strdup (entry_path);
+      for (gchar *slash = strchr (prefix, '/'); slash != NULL;
+           slash = strchr (slash + 1, '/'))
+        {
+          gpointer value;
+
+          *slash = '\0';
+          value = g_hash_table_lookup (dir_index, prefix);
+          *slash = '/';
+          if (value != NULL &&
+              (best == 0 || GPOINTER_TO_UINT (value) < best))
+            {
+              best = GPOINTER_TO_UINT (value);
+              best_len = (gsize) (slash - prefix);
+            }
+        }
+      g_free (prefix);
+
+      if (best != 0)
+        {
+          const gchar *root = g_ptr_array_index (target_roots, best - 1);
+          gchar *safe = fr_archive_file_sanitize_path (entry_path + best_len + 1);
+
+          if (safe != NULL)
+            {
+              gchar *target = g_build_filename (root, safe, NULL);
+
+              g_hash_table_add (seen, (gpointer) entry_path);
+              g_ptr_array_add (items, fr_extract_item_new (entry, target));
+              g_free (target);
+              g_free (safe);
+            }
+        }
+      /* Items keep only a borrowed pointer, like before: the store
+       * owns the FrArchiveFile for the lifetime of the listing. */
+      g_object_unref (entry);
+    }
+
+out:
+  g_hash_table_destroy (dir_index);
+  g_hash_table_destroy (seen);
+  return items;
+}
+
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                      */
 
@@ -385,7 +496,10 @@ open_read_archive (const gchar  *path,
   if (password != NULL && password[0] != '\0')
     archive_read_add_passphrase (a, password);
 
-  r = archive_read_open_filename (a, path, 10240);
+  /* 1 MiB read block instead of the customary 10 KiB: an order of
+   * magnitude fewer read() calls on large archives, and the
+   * decompressor sees long runs of input. */
+  r = archive_read_open_filename (a, path, 1024 * 1024);
   if (r != ARCHIVE_OK)
     {
       set_libarchive_error (error, a, _("Could not open the archive"));
@@ -403,7 +517,18 @@ setup_write_archive (struct archive       *a,
 {
   archive_write_set_format_by_name (a, format->write_format);
   if (format->write_filter != NULL)
-    archive_write_add_filter_by_name (a, format->write_filter);
+    {
+      archive_write_add_filter_by_name (a, format->write_filter);
+      /* xz and zstd compress in parallel when asked to; "0" means
+       * one worker per core. Other filters ignore the option (it
+       * returns ARCHIVE_WARN, which is harmless here). Threaded xz
+       * also writes multi-block streams, the only kind that
+       * xz -T / liblzma can later decompress in parallel. */
+      if (g_strcmp0 (format->write_filter, "xz") == 0 ||
+          g_strcmp0 (format->write_filter, "zstd") == 0)
+        archive_write_set_filter_option (a, format->write_filter,
+                                         "threads", "0");
+    }
 
   if (password != NULL && password[0] != '\0')
     {
@@ -1118,9 +1243,21 @@ fr_archive_load_finish (FrArchive    *self,
 
   /* Installing the entries must happen here, on the main thread,
    * never in the worker. */
-  g_list_store_remove_all (self->files);
-  for (GList *l = load_result->files; l != NULL; l = l->next)
-    g_list_store_append (self->files, l->data);
+  /* One splice instead of one append per entry: every append emits
+   * items-changed, and each signal walks the filter → sort → flatten
+   * → selection → column view chain, which makes loading large
+   * archives quadratic in the number of entries. */
+  {
+    guint count = g_list_length (load_result->files);
+    GPtrArray *batch = g_ptr_array_new_full (count, NULL);
+
+    for (GList *l = load_result->files; l != NULL; l = l->next)
+      g_ptr_array_add (batch, l->data);
+    g_list_store_splice (self->files, 0,
+                         g_list_model_get_n_items (G_LIST_MODEL (self->files)),
+                         batch->pdata, batch->len);
+    g_ptr_array_unref (batch);
+  }
 
   g_free (self->format_name);
   self->format_name = g_strdup (load_result->format_name);
@@ -1490,9 +1627,12 @@ write_entry_data (struct archive     *a,
                   guint64            *entry_done,
                   GError            **error)
 {
-  char buffer[64 * 1024];
   mode_t perm = archive_entry_perm (entry) & 0777;
-  int fd;
+  const void *block;
+  size_t size;
+  la_int64_t offset;
+  la_int64_t position = 0;
+  int fd, r;
 
   if (!remove_existing_symlink (target, error))
     return FALSE;
@@ -1507,28 +1647,39 @@ write_entry_data (struct archive     *a,
       return FALSE;
     }
 
-  while (TRUE)
-    {
-      la_ssize_t n = archive_read_data (a, buffer, sizeof (buffer));
-      const char *p = buffer;
+  /* Deliberately no fallocate() of the declared size here: ZIP and
+   * 7z headers can claim any size, and preallocating it would let a
+   * crafted archive fill the disk before a single byte is checked. */
 
-      if (n == 0)
-        break;
-      if (n < 0)
-        {
-          close (fd);
-          set_libarchive_error (error, a,
-                                _("Error while extracting the archive"));
-          return FALSE;
-        }
+  /* archive_read_data_block() hands out libarchive's own buffer, so
+   * the data is decompressed once and written straight from there;
+   * archive_read_data() copied every block a second time. Blocks
+   * come with an offset: gaps are holes of sparse entries. */
+  while ((r = archive_read_data_block (a, &block, &size, &offset))
+         == ARCHIVE_OK)
+    {
+      const char *p = block;
+
       if (check_cancelled (cancellable, error))
         {
           close (fd);
           return FALSE;
         }
-      while (n > 0)
+      if (offset > position)
         {
-          ssize_t written = write (fd, p, (size_t) n);
+          if (lseek (fd, (off_t) offset, SEEK_SET) < 0)
+            {
+              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                           _("Could not write “%s”: %s"),
+                           target, g_strerror (errno));
+              close (fd);
+              return FALSE;
+            }
+          position = offset;
+        }
+      while (size > 0)
+        {
+          ssize_t written = write (fd, p, size);
 
           if (written < 0)
             {
@@ -1541,11 +1692,35 @@ write_entry_data (struct archive     *a,
               return FALSE;
             }
           p += written;
-          n -= written;
+          size -= (size_t) written;
+          position += written;
           *entry_done += (guint64) written;
         }
       report_progress (progress_callback, progress_data,
                        done_before + *entry_done, total, key);
+    }
+
+  if (r != ARCHIVE_EOF)
+    {
+      close (fd);
+      set_libarchive_error (error, a, _("Error while extracting the archive"));
+      return FALSE;
+    }
+
+  /* A sparse entry (GNU/pax tar) may end with a hole: extend the
+   * file to its declared size so the tail reads back as zeros. Only
+   * done for entries that actually carry a sparse map; for every
+   * other format the file stays as long as the data delivered, so a
+   * lying ZIP header cannot create a terabyte-sized sparse file. */
+  if (archive_entry_sparse_count (entry) > 0 &&
+      archive_entry_size_is_set (entry) &&
+      archive_entry_size (entry) > position &&
+      ftruncate (fd, (off_t) archive_entry_size (entry)) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not write “%s”: %s"), target, g_strerror (errno));
+      close (fd);
+      return FALSE;
     }
 
   /* Permissions from the archive, minus set-id/sticky bits; an
@@ -1575,7 +1750,8 @@ extract_items_sync (const gchar      *archive_path,
 {
   struct archive *a = NULL;
   struct archive_entry *entry;
-  GHashTable *targets;
+  GHashTable *targets;      /* key -> target path, consumed as we go */
+  GHashTable *by_path;      /* key -> FrExtractItem, for hard links  */
   ExtractRoot root = { NULL, NULL };
   guint64 total = 0, done = 0;
   gchar *key = NULL, *target = NULL;
@@ -1586,6 +1762,7 @@ extract_items_sync (const gchar      *archive_path,
     return FALSE;
 
   targets = g_hash_table_new (g_str_hash, g_str_equal);
+  by_path = g_hash_table_new (g_str_hash, g_str_equal);
   for (guint i = 0; i < items->len; i++)
     {
       FrExtractItem *item = g_ptr_array_index (items, i);
@@ -1595,6 +1772,9 @@ extract_items_sync (const gchar      *archive_path,
       g_hash_table_insert (targets,
                            (gpointer) fr_archive_file_get_full_path (item->file),
                            item->target_path);
+      g_hash_table_insert (by_path,
+                           (gpointer) fr_archive_file_get_full_path (item->file),
+                           item);
       if (!fr_archive_file_get_is_directory (item->file))
         total += fr_archive_file_get_size (item->file);
     }
@@ -1687,18 +1867,8 @@ extract_items_sync (const gchar      *archive_path,
           gchar *source_key = normalized_entry_path (hardlink);
           FrExtractItem *source_item = NULL;
 
-          for (guint i = 0; source_key != NULL && i < items->len; i++)
-            {
-              FrExtractItem *item = g_ptr_array_index (items, i);
-
-              if (item->target_path != NULL &&
-                  g_strcmp0 (fr_archive_file_get_full_path (item->file),
-                             source_key) == 0)
-                {
-                  source_item = item;
-                  break;
-                }
-            }
+          if (source_key != NULL)
+            source_item = g_hash_table_lookup (by_path, source_key);
           g_free (source_key);
 
           if (source_item == NULL)
@@ -1771,6 +1941,7 @@ out:
   if (a != NULL)
     archive_read_free (a);
   g_hash_table_destroy (targets);
+  g_hash_table_destroy (by_path);
   extract_root_clear (&root);
   return ok;
 }
@@ -2712,7 +2883,6 @@ test_thread_func (GTask        *task,
   TestTaskData *data = task_data;
   struct archive *a;
   struct archive_entry *entry;
-  char buffer[64 * 1024];
   GError *error = NULL;
   int r;
   guint count = 0;
@@ -2753,13 +2923,18 @@ test_thread_func (GTask        *task,
                                  archive_entry_pathname_utf8 (entry),
                                  data->progress_data);
 
+      /* Decompress (and thereby CRC-check) every block without
+       * copying it anywhere: the data itself is not needed. */
       while (TRUE)
         {
-          la_ssize_t n = archive_read_data (a, buffer, sizeof (buffer));
+          const void *block;
+          size_t size;
+          la_int64_t offset;
+          int dr = archive_read_data_block (a, &block, &size, &offset);
 
-          if (n == 0)
+          if (dr == ARCHIVE_EOF)
             break;
-          if (n < 0)
+          if (dr < ARCHIVE_OK)
             {
               set_libarchive_error (&error, a,
                                     _("The archive is damaged"));

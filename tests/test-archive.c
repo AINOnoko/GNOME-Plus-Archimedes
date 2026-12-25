@@ -9,6 +9,7 @@
 #include <glib/gstdio.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static GMainLoop *loop;
 static int failures = 0;
@@ -255,6 +256,137 @@ static void run_security_checks (const gchar *root, const gchar *fa) {
   (void) fa;
 }
 
+/* fr_archive_collect_extract_items(): selection expansion must match
+ * the old nested-loop semantics — descendants follow the first
+ * selected ancestor, nothing is listed twice, unsafe names are
+ * skipped, NULL roots skip their top entry. */
+static void run_collect_checks (const gchar *root) {
+  gchar *zip = g_build_path("/", root, "collect.zip", NULL);
+  ZipSpec specs[] = {
+    { "a/",        "",   NULL },
+    { "a/x.txt",   "x",  NULL },
+    { "a/b/",      "",   NULL },
+    { "a/b/y.txt", "y",  NULL },
+    { "a/b/c/z.txt","z", NULL },
+    { "ab/w.txt",  "w",  NULL },   /* shares the prefix "a" but is not inside a/ */
+    { "top.txt",   "t",  NULL },
+  };
+  write_zip(zip, specs, G_N_ELEMENTS(specs));
+  FrArchive *ar = fr_archive_new();
+  GFile *f = g_file_new_for_path(zip);
+  fr_archive_set_file(ar, f);
+  GError *error = NULL;
+  gboolean ok = load_sync(ar, NULL, &error);
+  CHECK(ok, "collect: load archive");
+  if (error) { printf("  err=%s\n", error->message); g_clear_error(&error); }
+
+  FrArchiveFile *a = get_path_obj(ar, "a");
+  FrArchiveFile *ab = get_path_obj(ar, "a/b");
+  FrArchiveFile *top = get_path_obj(ar, "top.txt");
+  CHECK(a && ab && top, "collect: entries present");
+
+  /* a first, then a/b: everything below a/b goes under a's root */
+  GPtrArray *tops = g_ptr_array_new();
+  GPtrArray *roots = g_ptr_array_new_with_free_func(g_free);
+  g_ptr_array_add(tops, a);   g_ptr_array_add(roots, g_strdup("/dest/a"));
+  g_ptr_array_add(tops, ab);  g_ptr_array_add(roots, g_strdup("/dest/b-alone"));
+  g_ptr_array_add(tops, top); g_ptr_array_add(roots, NULL);
+  GPtrArray *items = fr_archive_collect_extract_items(ar, tops, roots);
+  CHECK(items && items->len == 6, "collect: a + a/b (+ skipped top) -> 6 items (incl. implicit a/b/c)");
+  if (items) {
+    GHashTable *map = g_hash_table_new(g_str_hash, g_str_equal);
+    for (guint i = 0; i < items->len; i++) {
+      FrExtractItem *it = g_ptr_array_index(items, i);
+      g_hash_table_insert(map, (gpointer) fr_archive_file_get_full_path(it->file), it->target_path);
+    }
+    CHECK(g_strcmp0(g_hash_table_lookup(map, "a/b/c/z.txt"), "/dest/a/b/c/z.txt") == 0,
+          "collect: nested entry follows the first selected ancestor");
+    CHECK(g_strcmp0(g_hash_table_lookup(map, "a/b"), "/dest/b-alone") == 0,
+          "collect: explicitly selected a/b keeps its own root");
+    CHECK(g_hash_table_lookup(map, "ab/w.txt") == NULL, "collect: prefix 'ab' is not a descendant of 'a'");
+    CHECK(g_hash_table_lookup(map, "top.txt") == NULL, "collect: NULL root skips the entry");
+    CHECK(g_strcmp0(g_hash_table_lookup(map, "a/b/c"), "/dest/a/b/c") == 0,
+          "collect: implicit directory a/b/c is listed once");
+    g_hash_table_destroy(map);
+    g_ptr_array_free(items, TRUE);
+  }
+  g_ptr_array_set_size(tops, 0); g_ptr_array_set_size(roots, 0);
+
+  /* reversed order: a/b first -> its subtree belongs to a/b's root */
+  g_ptr_array_add(tops, ab);  g_ptr_array_add(roots, g_strdup("/dest/b-alone"));
+  g_ptr_array_add(tops, a);   g_ptr_array_add(roots, g_strdup("/dest/a"));
+  items = fr_archive_collect_extract_items(ar, tops, roots);
+  CHECK(items && items->len == 6, "collect: reversed order -> 6 items");
+  if (items) {
+    gboolean found = FALSE;
+    for (guint i = 0; i < items->len; i++) {
+      FrExtractItem *it = g_ptr_array_index(items, i);
+      if (g_strcmp0(fr_archive_file_get_full_path(it->file), "a/b/c/z.txt") == 0)
+        found = g_strcmp0(it->target_path, "/dest/b-alone/c/z.txt") == 0;
+    }
+    CHECK(found, "collect: reversed order -> nested entry under a/b's root");
+    g_ptr_array_free(items, TRUE);
+  }
+  g_ptr_array_free(tops, TRUE); g_ptr_array_unref(roots);
+  g_object_unref(a); g_object_unref(ab); g_object_unref(top);
+  g_object_unref(f); g_object_unref(ar); g_free(zip);
+}
+
+/* Zero-copy extraction must still produce byte-identical output,
+ * including sparse tar entries (holes in the middle and at the end). */
+static void run_sparse_checks (const gchar *root) {
+  gchar *tar_path = g_build_path("/", root, "sparse.tar", NULL);
+  gchar *src_dir = g_build_path("/", root, "sparse-src", NULL);
+  gchar *src = g_build_path("/", src_dir, "holes.bin", NULL);
+  gchar *out_dir = g_build_path("/", root, "sparse-out", NULL);
+  gchar *tar_prog = g_find_program_in_path("tar");
+  if (tar_prog == NULL) { printf("skip: sparse checks (no tar)\n"); goto done; }
+  g_mkdir_with_parents(src_dir, 0755);
+  g_mkdir_with_parents(out_dir, 0755);
+  {
+    /* 1 MiB hole, 4 KiB data, 1 MiB hole, 4 KiB data, 1 MiB trailing hole */
+    FILE *fp = fopen(src, "wb");
+    char data[4096]; memset(data, 'S', sizeof data);
+    fseek(fp, 1 << 20, SEEK_SET); fwrite(data, 1, sizeof data, fp);
+    fseek(fp, (2 << 20) + 4096, SEEK_SET); fwrite(data, 1, sizeof data, fp);
+    fclose(fp);
+    truncate(src, (3 << 20) + 8192);
+  }
+  {
+    gchar *argv[] = { tar_prog, "--sparse", "-cf", tar_path, "-C", src_dir, "holes.bin", NULL };
+    gint status = 0;
+    g_spawn_sync(NULL, argv, NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, NULL, &status, NULL);
+    if (!g_spawn_check_wait_status(status, NULL)) { printf("skip: sparse checks (tar failed)\n"); goto done; }
+  }
+  {
+    FrArchive *ar = fr_archive_new();
+    GFile *f = g_file_new_for_path(tar_path);
+    GError *error = NULL;
+    fr_archive_set_file(ar, f);
+    gboolean ok = load_sync(ar, NULL, &error);
+    CHECK(ok, "sparse: load tar");
+    if (error) { printf("  err=%s\n", error->message); g_clear_error(&error); }
+    FrArchiveFile *obj = get_path_obj(ar, "holes.bin");
+    gchar *target = g_build_path("/", out_dir, "holes.bin", NULL);
+    GPtrArray *items = g_ptr_array_new_with_free_func(fr_extract_item_free);
+    if (obj) g_ptr_array_add(items, fr_extract_item_new(obj, target));
+    ok = obj && fr_archive_extract_items_sync(ar, out_dir, items, NULL, &error);
+    CHECK(ok, "sparse: extract");
+    if (error) { printf("  err=%s\n", error->message); g_clear_error(&error); }
+    gchar *c1 = NULL, *c2 = NULL; gsize l1 = 0, l2 = 0;
+    g_file_get_contents(src, &c1, &l1, NULL);
+    g_file_get_contents(target, &c2, &l2, NULL);
+    CHECK(l1 == (3u << 20) + 8192 && l1 == l2 && memcmp(c1, c2, l1) == 0,
+          "sparse: extracted file is byte-identical (holes + trailing hole)");
+    g_free(c1); g_free(c2);
+    g_ptr_array_free(items, TRUE); g_free(target);
+    if (obj) g_object_unref(obj);
+    g_object_unref(f); g_object_unref(ar);
+  }
+done:
+  g_free(tar_prog); g_free(tar_path); g_free(src_dir); g_free(src); g_free(out_dir);
+}
+
 int main (void) {
   GError *error = NULL;
   gchar *root = g_dir_make_tmp ("frtestXXXXXX", &error);
@@ -426,6 +558,10 @@ int main (void) {
 
   /* ---- security / regression checks ---------------------------- */
   run_security_checks(root, fa);
+
+  /* ---- performance refactoring regression checks -------------- */
+  run_collect_checks(root);
+  run_sparse_checks(root);
 
   printf("\n%s (%d failures)\n", failures?"FAILURES":"ALL OK", failures);
   return failures;

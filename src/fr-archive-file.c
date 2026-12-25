@@ -30,6 +30,12 @@ struct _FrArchiveFile
   gchar   *owner;
   gchar   *group;
   gchar   *mime_type;
+
+  /* Lazily computed, main-thread-only caches used by the sorter.
+   * Computing them inside the compare function allocated twice per
+   * comparison (and hit the shared-mime database for "type"). */
+  gchar   *collate_key;
+  gchar   *description;
 };
 
 enum
@@ -117,6 +123,8 @@ fr_archive_file_finalize (GObject *object)
   g_free (self->owner);
   g_free (self->group);
   g_free (self->mime_type);
+  g_free (self->collate_key);
+  g_free (self->description);
 
   G_OBJECT_CLASS (fr_archive_file_parent_class)->finalize (object);
 }
@@ -350,6 +358,42 @@ fr_archive_file_get_parent_path (FrArchiveFile *self)
 {
   g_return_val_if_fail (FR_IS_ARCHIVE_FILE (self), g_strdup (""));
   return g_strdup (self->parent_path);
+}
+
+const gchar *
+fr_archive_file_peek_parent_path (FrArchiveFile *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE_FILE (self), "");
+  return self->parent_path;
+}
+
+const gchar *
+fr_archive_file_get_collate_key (FrArchiveFile *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE_FILE (self), "");
+  if (self->collate_key == NULL)
+    self->collate_key = g_utf8_collate_key_for_filename (self->name, -1);
+  return self->collate_key;
+}
+
+const gchar *
+fr_archive_file_get_description (FrArchiveFile *self)
+{
+  g_return_val_if_fail (FR_IS_ARCHIVE_FILE (self), "");
+  if (self->description == NULL)
+    {
+      if (self->is_link && self->link_target != NULL)
+        self->description = g_strdup_printf ("→ %s", self->link_target);
+      else if (self->owner != NULL && self->group != NULL)
+        self->description = g_strdup_printf ("%s · %s",
+                                             self->owner, self->group);
+      else
+        self->description =
+          g_content_type_get_description (self->mime_type);
+      if (self->description == NULL)
+        self->description = g_strdup ("");
+    }
+  return self->description;
 }
 
 gchar *
