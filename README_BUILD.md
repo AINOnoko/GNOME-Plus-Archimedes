@@ -173,6 +173,18 @@ Other cache options: `ENABLE_WERROR`, `ENABLE_NLS`, `ARCHIMEDES_POST_INSTALL`,
 `ARCHIMEDES_METAINFO_DIR` (default `share/appdata`, as in meson; the modern
 location is `share/metainfo`), `BUILD_TESTING`.
 
+### Extraction threads (`ARCHIMEDES_EXTRACT_THREADS`)
+
+ZIP and non-solid 7z archives are extracted by a pool of worker
+threads (one per CPU, at most one per file) once an archive has at
+least 8 regular files and 4 MiB of data; solid 7z, tar and every other
+format keep the single-threaded path. The environment variable
+`ARCHIMEDES_EXTRACT_THREADS` overrides the decision: `1` forces the
+sequential path, `N` forces a pool of N workers, unset or `0` is
+automatic. `G_MESSAGES_DEBUG=all` prints the decision. A small timing
+harness is available as `cmake --build <dir> --target bench-extract`
+(`tests/bench-extract ARCHIVE DEST [REPEAT]`).
+
 ### Tests
 
 `ctest` runs `archive-roundtrip` (`tests/test-archive.c` against the
