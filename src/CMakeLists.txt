@@ -8,7 +8,12 @@ configure_file(fr-config.h.in "${CMAKE_CURRENT_BINARY_DIR}/fr-config.h" @ONLY)
 add_library(archimedes_backend OBJECT
   fr-archive.c
   fr-archive-file.c
+  fr-xz-reader.c
 )
+if(ARCHIMEDES_LZMA_MT_ENABLED)
+  target_compile_definitions(archimedes_backend PRIVATE HAVE_LZMA_MT=1)
+  target_link_libraries(archimedes_backend PUBLIC PkgConfig::LZMA)
+endif()
 # Large-file support on 32-bit targets (meson adds this by default).
 target_compile_definitions(archimedes_backend PUBLIC _FILE_OFFSET_BITS=64)
 target_include_directories(archimedes_backend PUBLIC

@@ -94,6 +94,11 @@ main (int argc, char **argv)
   if (!fr_archive_load_finish (ar, w.result, &error))
     {
       fprintf (stderr, "load failed: %s\n", error->message);
+      g_error_free (error);
+      g_clear_object (&w.result);
+      g_object_unref (file);
+      g_object_unref (ar);
+      g_main_loop_unref (w.loop);
       return 1;
     }
   g_clear_object (&w.result);

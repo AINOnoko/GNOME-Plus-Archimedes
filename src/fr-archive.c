@@ -6,6 +6,7 @@
 
 #include "fr-config.h"
 #include "fr-archive.h"
+#include "fr-xz-reader.h"
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -391,15 +392,25 @@ set_libarchive_error (GError      **error,
                       const gchar  *fallback)
 {
   const gchar *message = a != NULL ? archive_error_string (a) : NULL;
+  gchar *xz_message = NULL;
+  int err_no = a != NULL ? archive_errno (a) : 0;
 
+  /* A failure inside the threaded xz reader is more precise than what
+   * the format reader made of the missing bytes. */
+  if (a != NULL && fr_xz_reader_get_error (a, &err_no, &xz_message))
+    message = xz_message;
   if (message == NULL)
     message = fallback;
-  if (looks_like_password_error (message))
+  if (err_no == ECANCELED)
+    g_set_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED,
+                 _("Operation cancelled"));
+  else if (looks_like_password_error (message))
     g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_PASSWORD_NEEDED,
                  "%s", message);
   else
     g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
                  "%s", message);
+  g_free (xz_message);
 }
 
 static gboolean
@@ -495,6 +506,7 @@ resolve_real_path (const gchar *path)
 static struct archive *
 open_read_archive (const gchar  *path,
                    const gchar  *password,
+                   GCancellable *cancellable,
                    GError      **error)
 {
   struct archive *a = archive_read_new ();
@@ -504,6 +516,21 @@ open_read_archive (const gchar  *path,
   archive_read_support_filter_all (a);
   if (password != NULL && password[0] != '\0')
     archive_read_add_passphrase (a, password);
+
+  /* .xz (tar.xz, txz): decompress on all cores with liblzma's
+   * threaded decoder and hand libarchive the plain stream. Anything
+   * that is not xz, or a decoder that cannot be set up, takes the
+   * ordinary path below. */
+  switch (fr_xz_reader_open (a, path, cancellable, error))
+    {
+    case FR_XZ_OPEN_OK:
+      return a;
+    case FR_XZ_OPEN_FAILED:
+      archive_read_free (a);
+      return NULL;
+    case FR_XZ_OPEN_UNAVAILABLE:
+      break;
+    }
 
   /* 1 MiB read block instead of the customary 10 KiB: an order of
    * magnitude fewer read() calls on large archives, and the
@@ -1030,7 +1057,7 @@ load_archive_sync (const gchar  *path,
   guint skipped = 0;
   int r;
 
-  a = open_read_archive (path, password, error);
+  a = open_read_archive (path, password, cancellable, error);
   if (a == NULL)
     return NULL;
 
@@ -2182,7 +2209,7 @@ extract_sequential (ExtractCtx   *ctx,
   if (g_hash_table_size (wanted) == 0)
     return TRUE;
 
-  a = open_read_archive (ctx->archive_path, ctx->password, error);
+  a = open_read_archive (ctx->archive_path, ctx->password, cancellable, error);
   if (a == NULL)
     return FALSE;
 
@@ -3032,7 +3059,7 @@ worker_skip_to (struct archive **a_inout,
   archive_read_free (*a_inout);
   *a_inout = NULL;
   a = open_read_archive (shared->ctx->archive_path, shared->ctx->password,
-                         error);
+                         shared->stop, error);
   if (a == NULL)
     return FALSE;
   for (guint64 i = 0; i < count; i++)
@@ -3069,7 +3096,7 @@ worker_main (gpointer data)
 
   if (remaining == 0)
     return NULL;
-  a = open_read_archive (ctx->archive_path, ctx->password, &error);
+  a = open_read_archive (ctx->archive_path, ctx->password, shared->stop, &error);
   if (a == NULL)
     {
       parallel_fail (shared, error);
@@ -3207,7 +3234,7 @@ choose_worker_count (const gchar *archive_path,
     return 1;
 
   /* Which format are we looking at? The first header is enough. */
-  a = open_read_archive (archive_path, password, NULL);
+  a = open_read_archive (archive_path, password, NULL, NULL);
   if (a == NULL)
     return 1;
   if (archive_read_next_header (a, &entry) != ARCHIVE_OK)
@@ -4029,7 +4056,8 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
   if (stat (data->archive_path, &original_st) == 0)
     (void) chmod (tmp_path, original_st.st_mode & 07777);
 
-  ra = open_read_archive (data->archive_path, data->password, error);
+  ra = open_read_archive (data->archive_path, data->password,
+                          data->cancellable, error);
   if (ra == NULL)
     {
       g_unlink (tmp_path);
@@ -4435,7 +4463,7 @@ test_thread_func (GTask        *task,
   int r;
   guint count = 0;
 
-  a = open_read_archive (data->path, data->password, &error);
+  a = open_read_archive (data->path, data->password, data->cancellable, &error);
   if (a == NULL)
     {
       g_task_return_error (task, error);

@@ -71,6 +71,27 @@ pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive>=3.6)
 find_library(M_LIBRARY m)
 include(ZlibNg)                    # optional: archimedes_zlibng, USE_ZLIB_NG
 
+# liblzma's threaded decoder (lzma_stream_decoder_mt) is used for
+# .tar.xz only from 5.8.1 on: earlier versions are affected by
+# CVE-2025-31115 in exactly that code path. Older or missing liblzma
+# means plain single-threaded xz through libarchive — never an error.
+option(ENABLE_LZMA_MT "Multi-threaded .xz decoding through liblzma >= 5.8.1 (AUTO/ON/OFF)" ON)
+set(ARCHIMEDES_LZMA_MT_STATUS "disabled (ENABLE_LZMA_MT=OFF)")
+set(ARCHIMEDES_LZMA_MT_ENABLED OFF)
+if(ENABLE_LZMA_MT)
+  pkg_check_modules(LZMA IMPORTED_TARGET liblzma)
+  if(LZMA_FOUND AND LZMA_VERSION VERSION_GREATER_EQUAL 5.8.1)
+    set(ARCHIMEDES_LZMA_MT_ENABLED ON)
+    set(ARCHIMEDES_LZMA_MT_STATUS "liblzma ${LZMA_VERSION} (threaded .xz decoder)")
+  elseif(LZMA_FOUND)
+    set(ARCHIMEDES_LZMA_MT_STATUS "liblzma ${LZMA_VERSION} < 5.8.1 (CVE-2025-31115) — single-threaded xz through libarchive")
+  else()
+    set(ARCHIMEDES_LZMA_MT_STATUS "liblzma not found — single-threaded xz through libarchive")
+  endif()
+endif()
+set(ARCHIMEDES_LZMA_MT_STATUS "${ARCHIMEDES_LZMA_MT_STATUS}" CACHE INTERNAL "liblzma MT decoder status")
+set(ARCHIMEDES_LZMA_MT_ENABLED "${ARCHIMEDES_LZMA_MT_ENABLED}" CACHE INTERNAL "liblzma MT decoder enabled")
+
 # ---------------------------------------------------------------------------
 # Components
 # ---------------------------------------------------------------------------
@@ -120,6 +141,7 @@ message(STATUS "  Sanitizers ......... ${ARCHIMEDES_SANITIZERS_ENABLED}")
 message(STATUS "  Hardening .......... ${ENABLE_HARDENING}")
 message(STATUS "  GTK ................ ${GTK4_VERSION}, libadwaita ${ADWAITA_VERSION}, GLib ${GLIB_glib-2.0_VERSION}, libarchive ${LIBARCHIVE_VERSION}")
 message(STATUS "  zlib-ng ............ ${ARCHIMEDES_ZLIB_NG_STATUS}")
+message(STATUS "  xz threads ......... ${ARCHIMEDES_LZMA_MT_STATUS}")
 message(STATUS "  Translations ....... ${_langs}")
 message(STATUS "  Tests .............. ${BUILD_TESTING}")
 message(STATUS "  Install prefix ..... ${CMAKE_INSTALL_PREFIX}")

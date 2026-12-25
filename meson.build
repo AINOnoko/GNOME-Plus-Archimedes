@@ -38,6 +38,14 @@ gio_dep = dependency('gio-2.0', version : '>= 2.76')
 gobject_dep = dependency('gobject-2.0', version : '>= 2.76')
 libarchive_dep = dependency('libarchive', version : '>= 3.6')
 
+# liblzma's threaded .xz decoder is only used from 5.8.1 on
+# (CVE-2025-31115 in earlier versions); otherwise xz stays
+# single-threaded through libarchive. Same rule as CMakeLists.txt.
+lzma_dep = dependency('liblzma', version : '>= 5.8.1', required : false)
+if lzma_dep.found()
+  add_project_arguments('-DHAVE_LZMA_MT=1', language : 'c')
+endif
+
 cdata = configuration_data()
 cdata.set('APP_ID', app_id)
 cdata.set('APP_NAME', 'Archimedes')

@@ -11,6 +11,7 @@ sources = files(
   'fr-window-ops.c',
   'fr-archive.c',
   'fr-archive-file.c',
+  'fr-xz-reader.c',
   'fr-dialogs.c',
 )
 
@@ -33,6 +34,7 @@ executable('archimedes',
     gio_dep,
     gobject_dep,
     libarchive_dep,
+    lzma_dep,
     math_dep,
   ],
   install : true,
