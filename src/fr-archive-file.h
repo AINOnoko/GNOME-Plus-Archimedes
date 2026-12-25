@@ -45,4 +45,12 @@ const gchar *fr_archive_file_get_mime_type        (FrArchiveFile *self);
 /* Parent folder inside the archive, "" for the root. */
 gchar       *fr_archive_file_get_parent_path      (FrArchiveFile *self);
 
+/* Normalize a raw entry path coming from an archive into a path that
+ * is safe to join below a destination directory: leading "/" and
+ * "./" are dropped, empty and "." components are collapsed. Returns
+ * %NULL when the path cannot be made safe (it contains a ".."
+ * component, or it is empty after normalization). All lookups in the
+ * backend key entries by this normalized form. */
+gchar       *fr_archive_file_sanitize_path        (const gchar *path);
+
 G_END_DECLS

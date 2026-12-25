@@ -117,6 +117,8 @@ gboolean    fr_window_entry_matches     (FrWindow    *self,
                                          FrArchiveFile *file);
 GFile      *fr_window_get_extract_default_dir (FrWindow *self);
 gboolean    fr_window_delete_recursively (const gchar *path);
+/* Forget the "undo delete" backup and remove its temporary folder. */
+void        fr_window_clear_undo         (FrWindow    *self);
 void        fr_window_sort_changed      (FrWindow    *self);
 
 /* --- file operations implemented in fr-window-ops.c --- */

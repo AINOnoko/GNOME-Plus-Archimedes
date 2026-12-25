@@ -191,6 +191,7 @@ fr_archive_file_class_init (FrArchiveFileClass *klass)
 static void
 fr_archive_file_init (FrArchiveFile *self)
 {
+  (void) self;
 }
 
 FrArchiveFile *
@@ -349,4 +350,45 @@ fr_archive_file_get_parent_path (FrArchiveFile *self)
 {
   g_return_val_if_fail (FR_IS_ARCHIVE_FILE (self), g_strdup (""));
   return g_strdup (self->parent_path);
+}
+
+gchar *
+fr_archive_file_sanitize_path (const gchar *path)
+{
+  gchar **parts;
+  GString *out;
+  gboolean safe = TRUE;
+
+  if (path == NULL)
+    return NULL;
+
+  parts = g_strsplit (path, "/", -1);
+  out = g_string_new (NULL);
+
+  for (guint i = 0; parts[i] != NULL; i++)
+    {
+      const gchar *part = parts[i];
+
+      /* Empty components ("//", leading "/") and "." are dropped;
+       * ".." would escape the destination folder and is rejected
+       * outright instead of being resolved lexically. */
+      if (part[0] == '\0' || g_strcmp0 (part, ".") == 0)
+        continue;
+      if (g_strcmp0 (part, "..") == 0)
+        {
+          safe = FALSE;
+          break;
+        }
+      if (out->len > 0)
+        g_string_append_c (out, '/');
+      g_string_append (out, part);
+    }
+  g_strfreev (parts);
+
+  if (!safe || out->len == 0)
+    {
+      g_string_free (out, TRUE);
+      return NULL;
+    }
+  return g_string_free (out, FALSE);
 }

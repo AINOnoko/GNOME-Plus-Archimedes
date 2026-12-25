@@ -125,8 +125,15 @@ gboolean     fr_archive_create_finish    (FrArchive            *self,
 /* Extract the given items. Overwrite decisions have already been
  * baked into the target paths by the caller. `items` is a
  * GPtrArray of FrExtractItem (freed by the caller afterwards;
- * the array and its items are deep-copied internally). */
+ * the array and its items are deep-copied internally).
+ *
+ * `destination_dir` is the folder every target path must stay
+ * inside of. The backend refuses to write anything that resolves
+ * outside of it — lexically ("../") as well as physically (through
+ * a symbolic link that a previous entry of the same archive
+ * created), so a crafted archive cannot plant files elsewhere. */
 void         fr_archive_extract_async    (FrArchive         *self,
+                                          const gchar       *destination_dir,
                                           GPtrArray         *items,
                                           GCancellable      *cancellable,
                                           FrProgressCallback progress_callback,
@@ -138,15 +145,18 @@ gboolean     fr_archive_extract_finish   (FrArchive         *self,
                                           GError           **error);
 
 /* Synchronous extraction of arbitrary items. Runs on the calling
- * thread; used for drag-and-drop out of the archive. */
+ * thread; used for drag-and-drop out of the archive. Same
+ * containment rules as fr_archive_extract_async(). */
 gboolean     fr_archive_extract_items_sync  (FrArchive     *self,
+                                           const gchar   *destination_dir,
                                            GPtrArray     *items,
                                            GCancellable  *cancellable,
                                            GError       **error);
 
 /* Synchronous extraction of a single entry to a fresh temporary
- * folder. Used for drag-and-drop out of the archive and for
- * "Open" on an entry. Runs on the calling thread. */
+ * folder. Used for "Open" on an entry. Runs on the calling thread.
+ * On success `out_path` receives the absolute path of the extracted
+ * file (inside the temporary folder); free with g_free(). */
 gboolean     fr_archive_extract_to_temp_sync (FrArchive      *self,
                                               FrArchiveFile  *file,
                                               gchar         **out_path,

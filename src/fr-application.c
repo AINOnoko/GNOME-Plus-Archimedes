@@ -129,43 +129,39 @@ fr_application_command_line (GApplication            *application,
   GVariantDict *options;
   gboolean opt_new = FALSE;
   gchar **argv;
-  const gchar *cwd;
-  GFile **files;
-  guint n_files = 0;
+  GPtrArray *files;
   gboolean after_separator = FALSE;
 
   options = g_application_command_line_get_options_dict (command_line);
   if (options != NULL)
     g_variant_dict_lookup (options, "new", "b", &opt_new);
 
+  /* Everything that is not an option is an archive to open. Paths
+   * are resolved against the *caller's* working directory and URIs
+   * are accepted as well (create_file_for_arg handles both), which
+   * matters when the primary instance already runs elsewhere. */
+  files = g_ptr_array_new_with_free_func (g_object_unref);
   argv = g_application_command_line_get_arguments (command_line, NULL);
-  cwd = g_application_command_line_get_cwd (command_line);
-
-  files = g_new0 (GFile *, 32);
   if (argv != NULL)
     {
-      for (gint i = 1; argv[i] != NULL && n_files < 32; i++)
+      for (gint i = 1; argv[i] != NULL; i++)
         {
           const gchar *arg = argv[i];
-          gchar *path;
 
           if (!after_separator && g_strcmp0 (arg, "--") == 0)
             {
               after_separator = TRUE;
               continue;
             }
-          if (!after_separator && arg[0] == '-')
-            continue;   /* --new is the only option; it takes no value */
+          if (!after_separator && arg[0] == '-' && arg[1] != '\0')
+            continue;   /* options were parsed by GApplication already */
 
-          if (g_path_is_absolute (arg) || cwd == NULL)
-            path = g_strdup (arg);
-          else
-            path = g_build_path ("/", cwd, arg, NULL);
-
-          files[n_files++] = g_file_new_for_path (path);
-          g_free (path);
+          g_ptr_array_add (files,
+                           g_application_command_line_create_file_for_arg (
+                             command_line, arg));
         }
     }
+  g_strfreev (argv);
 
   if (opt_new)
     {
@@ -173,22 +169,14 @@ fr_application_command_line (GApplication            *application,
 
       /* Trigger once the window is presented. */
       g_idle_add (idle_activate_new_action, g_object_ref (window));
-
-      for (guint i = 0; i < n_files; i++)
-        {
-          fr_window_open_file (window, files[i]);
-          g_object_unref (files[i]);
-        }
     }
   else
     {
-      open_files_in_windows (FR_APPLICATION (application), files, n_files);
-      for (guint i = 0; i < n_files; i++)
-        g_object_unref (files[i]);
+      open_files_in_windows (FR_APPLICATION (application),
+                             (GFile **) files->pdata, files->len);
     }
 
-  g_free (files);
-  g_strfreev (argv);
+  g_ptr_array_free (files, TRUE);
   return 0;
 }
 
@@ -272,8 +260,12 @@ fr_application_init (FrApplication *self)
 GtkApplication *
 fr_application_new (void)
 {
+  /* HANDLES_COMMAND_LINE is what actually routes argv to the
+   * command_line vfunc above (and makes "--new" work); HANDLES_OPEN
+   * keeps the D-Bus Open() entry point for file managers. */
   return GTK_APPLICATION (g_object_new (FR_TYPE_APPLICATION,
                                         "application-id", APP_ID,
-                                        "flags", G_APPLICATION_HANDLES_OPEN,
+                                        "flags", G_APPLICATION_HANDLES_OPEN |
+                                                 G_APPLICATION_HANDLES_COMMAND_LINE,
                                         NULL));
 }

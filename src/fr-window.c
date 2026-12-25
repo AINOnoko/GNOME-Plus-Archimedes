@@ -91,6 +91,25 @@ fr_window_delete_recursively (const gchar *path)
   return ok;
 }
 
+void
+fr_window_clear_undo (FrWindow *self)
+{
+  if (self->undo_backup != NULL)
+    {
+      GFile *dir = g_file_get_parent (self->undo_backup);
+      gchar *dir_path = dir != NULL ? g_file_get_path (dir) : NULL;
+
+      /* The backup lives alone in a private archimedes-backup-XXXXXX
+       * folder; remove the folder, not just the file. */
+      if (dir_path != NULL)
+        fr_window_delete_recursively (dir_path);
+      g_free (dir_path);
+      g_clear_object (&dir);
+    }
+  g_clear_object (&self->undo_backup);
+  g_clear_object (&self->undo_archive);
+}
+
 static GtkBitset *
 selected_bitset (FrWindow *self)
 {
@@ -331,23 +350,27 @@ fr_window_sort_changed (FrWindow *self)
   self->applying_sort = FALSE;
 }
 
+/* Header clicks change the view's GtkColumnViewSorter; mirror the
+ * choice into GSettings (and thereby into the Sort By menu).
+ * GtkColumnView itself has no "sort-column"/"sort-order"
+ * properties — the earlier notify:: handlers never fired. */
 static void
-sort_column_changed (GObject    *object,
-                     GParamSpec *pspec,
-                     gpointer    user_data)
+sort_column_changed (GtkSorter       *sorter,
+                     GtkSorterChange  change,
+                     gpointer         user_data)
 {
   FrWindow *self = user_data;
+  GtkColumnViewSorter *view_sorter = GTK_COLUMN_VIEW_SORTER (sorter);
   GtkColumnViewColumn *column;
-  GtkSorterOrder order;
+  GtkSortType order;
   const gchar *key = NULL;
 
-  (void) object;
-  (void) pspec;
+  (void) change;
   if (self->applying_sort || self->list_view == NULL)
     return;
 
-  g_object_get (self->list_view, "sort-column", &column,
-                "sort-order", &order, NULL);
+  column = gtk_column_view_sorter_get_primary_sort_column (view_sorter);
+  order = gtk_column_view_sorter_get_primary_sort_order (view_sorter);
   if (column == self->name_column)
     key = "name";
   else if (column == self->size_column)
@@ -356,8 +379,6 @@ sort_column_changed (GObject    *object,
     key = "type";
   else if (column == self->modified_column)
     key = "modified";
-  if (column != NULL)
-    g_object_unref (column);
   if (key == NULL)
     return;
 
@@ -1151,7 +1172,11 @@ fr_window_refresh_actions (FrWindow *self)
   set_action_enabled (self, "forward",
                       !busy && !g_queue_is_empty (&self->forward_queue));
   set_action_enabled (self, "stop", busy);
-  set_action_enabled (self, "undo-delete", self->undo_backup != NULL && !busy);
+  set_action_enabled (self, "undo-delete",
+                      self->undo_backup != NULL && !busy && has_archive &&
+                      self->undo_archive != NULL &&
+                      g_file_equal (self->undo_archive,
+                                    fr_archive_get_file (self->archive)));
   set_action_enabled (self, "sort-by", has_archive && !busy);
   set_action_enabled (self, "sort-order", has_archive && !busy);
 
@@ -1640,8 +1665,7 @@ act_close (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 
   fr_archive_set_file (self->archive, NULL);
   fr_archive_set_password (self->archive, NULL);
-  g_clear_object (&self->undo_backup);
-  g_clear_object (&self->undo_archive);
+  fr_window_clear_undo (self);
   gtk_toggle_button_set_active (self->search_button, FALSE);
   fr_window_reset_navigation (self);
   fr_window_refresh_pathbar (self);
@@ -1710,8 +1734,11 @@ act_help (GSimpleAction *action, GVariant *parameter, gpointer user_data)
   help_app = g_app_info_get_default_for_uri_scheme ("help");
   if (help_app != NULL)
     {
-      gtk_show_uri (GTK_WINDOW (self), "help:org.gnome.Archimedes",
-                    GDK_CURRENT_TIME);
+      GtkUriLauncher *launcher =
+        gtk_uri_launcher_new ("help:org.gnome.Archimedes");
+
+      gtk_uri_launcher_launch (launcher, GTK_WINDOW (self), NULL, NULL, NULL);
+      g_object_unref (launcher);
       g_object_unref (help_app);
       launched = TRUE;
     }
@@ -2097,9 +2124,7 @@ build_ui (FrWindow *self)
   gtk_column_view_append_column (self->list_view, self->size_column);
   gtk_column_view_append_column (self->list_view, self->type_column);
   gtk_column_view_append_column (self->list_view, self->modified_column);
-  g_signal_connect (self->list_view, "notify::sort-column",
-                    G_CALLBACK (sort_column_changed), self);
-  g_signal_connect (self->list_view, "notify::sort-order",
+  g_signal_connect (gtk_column_view_get_sorter (self->list_view), "changed",
                     G_CALLBACK (sort_column_changed), self);
   g_signal_connect (self->list_view, "activate",
                     G_CALLBACK (list_activated), self);
@@ -2391,12 +2416,11 @@ fr_window_dispose (GObject *object)
 {
   FrWindow *self = FR_WINDOW (object);
 
+  fr_window_clear_undo (self);
   g_clear_object (&self->archive);
   g_clear_object (&self->settings);
   g_clear_object (&self->cancellable);
   g_clear_object (&self->extract_dir);
-  g_clear_object (&self->undo_backup);
-  g_clear_object (&self->undo_archive);
   g_list_free_full (self->pending_drop_files, g_object_unref);
   self->pending_drop_files = NULL;
   g_free (self->current_path);

@@ -70,6 +70,9 @@ all_files_array (FrWindow *self)
   return array;
 }
 
+/* Path on disk for a top-level entry, or NULL if the entry name
+ * cannot be placed safely below the destination (the backend
+ * re-checks this, the UI merely skips such entries up front). */
 static gchar *
 target_root_for_file (FrWindow      *self,
                       FrArchiveFile *file,
@@ -78,6 +81,7 @@ target_root_for_file (FrWindow      *self,
 {
   const gchar *full_path = fr_archive_file_get_full_path (file);
   const gchar *relative = full_path;
+  gchar *safe, *result;
 
   if (keep_structure && self->current_path != NULL &&
       self->current_path[0] != '\0')
@@ -92,7 +96,12 @@ target_root_for_file (FrWindow      *self,
   if (!keep_structure)
     relative = fr_archive_file_get_name (file);
 
-  return g_build_path ("/", dest_abs_path, relative, NULL);
+  safe = fr_archive_file_sanitize_path (relative);
+  if (safe == NULL)
+    return NULL;
+  result = g_build_filename (dest_abs_path, safe, NULL);
+  g_free (safe);
+  return result;
 }
 
 GPtrArray *
@@ -114,6 +123,9 @@ fr_window_build_extract_items (FrWindow    *self,
       const gchar *top_path = fr_archive_file_get_full_path (top);
       gchar *target_root = target_root_for_file (self, top, dest_abs_path,
                                                  keep_structure);
+
+      if (target_root == NULL)
+        continue;
 
       if (!g_hash_table_contains (seen, top_path))
         {
@@ -138,12 +150,19 @@ fr_window_build_extract_items (FrWindow    *self,
               if (descendant &&
                   !g_hash_table_contains (seen, entry_path))
                 {
-                  gchar *target = g_build_path (
-                    "/", target_root, entry_path + top_len + 1, NULL);
-                  g_hash_table_add (seen, g_strdup (entry_path));
-                  g_ptr_array_add (items,
-                                   fr_extract_item_new (entry, target));
-                  g_free (target);
+                  gchar *safe = fr_archive_file_sanitize_path (
+                    entry_path + top_len + 1);
+
+                  if (safe != NULL)
+                    {
+                      gchar *target = g_build_filename (target_root, safe,
+                                                        NULL);
+                      g_hash_table_add (seen, g_strdup (entry_path));
+                      g_ptr_array_add (items,
+                                       fr_extract_item_new (entry, target));
+                      g_free (target);
+                      g_free (safe);
+                    }
                 }
               g_object_unref (entry);
             }
@@ -265,7 +284,7 @@ set_file_dialog_filters (GtkFileDialog *dialog, GtkFileFilter *primary)
 static GFile *
 adjust_filename_extension (GFile *destination, const FrFormatInfo *info)
 {
-  gchar *basename, *parent_path;
+  gchar *basename, *stem;
   GFile *parent, *result;
   const FrFormatInfo *guessed;
   gsize stem_len;
@@ -286,16 +305,19 @@ adjust_filename_extension (GFile *destination, const FrFormatInfo *info)
   if (guessed != NULL)
     stem_len -= strlen (guessed->extension);
 
-  new_name = g_strconcat (g_strndup (basename, stem_len),
-                          info->extension, NULL);
+  stem = g_strndup (basename, stem_len);
+  new_name = g_strconcat (stem, info->extension, NULL);
+  g_free (stem);
   g_free (basename);
 
   parent = g_file_get_parent (destination);
+  if (parent == NULL)
+    {
+      g_free (new_name);
+      return g_object_ref (destination);
+    }
   result = g_file_get_child (parent, new_name);
   g_object_unref (parent);
-
-  parent_path = g_file_get_path (destination);
-  g_free (parent_path);
   g_free (new_name);
   return result;
 }
@@ -408,6 +430,9 @@ fr_window_open_file (FrWindow *self, GFile *file)
   ctx = g_new0 (OpenArchiveCtx, 1);
   ctx->window = g_object_ref (self);
 
+  if (fr_archive_get_file (self->archive) == NULL ||
+      !g_file_equal (file, fr_archive_get_file (self->archive)))
+    fr_window_clear_undo (self);
   fr_archive_set_file (self->archive, file);
   fr_archive_set_password (self->archive, NULL);
   fr_window_reset_navigation (self);
@@ -667,10 +692,15 @@ save_as_add_done (GObject      *source,
       return;
     }
 
-  /* Swap in the new archive and reload its contents. */
+  /* Swap in the new archive. The list models were built around the
+   * old archive's store, so they have to be re-pointed as well or
+   * the window would keep showing (and operating on) stale rows. */
+  fr_window_clear_undo (self);
   g_clear_object (&self->archive);
   self->archive = ctx->new_archive;
   ctx->new_archive = NULL;
+  gtk_filter_list_model_set_model (
+    self->filter_model, G_LIST_MODEL (fr_archive_get_files (self->archive)));
 
   fr_window_after_load_success (self);
 
@@ -797,16 +827,17 @@ save_as_start (SaveAsCtx *ctx)
     {
       FrArchiveFile *file = FR_ARCHIVE_FILE (
         g_list_model_get_item (G_LIST_MODEL (store), i));
-      gchar *target = g_build_path ("/", ctx->temp_dir,
-                                    fr_archive_file_get_full_path (file),
-                                    NULL);
+      gchar *target = g_build_filename (ctx->temp_dir,
+                                        fr_archive_file_get_full_path (file),
+                                        NULL);
       g_ptr_array_add (items, fr_extract_item_new (file, target));
       g_free (target);
       g_object_unref (file);
     }
 
   fr_window_begin_operation (self, _("Saving archive…"));
-  fr_archive_extract_async (self->archive, items, self->cancellable,
+  fr_archive_extract_async (self->archive, ctx->temp_dir, items,
+                            self->cancellable,
                             fr_window_progress_callback, self,
                             save_as_extract_done, ctx);
   g_ptr_array_free (items, TRUE);
@@ -845,6 +876,18 @@ save_as_options_done (FrArchiveOptions *options, gpointer user_data)
   g_clear_object (&ctx->destination);
   ctx->destination = adjusted;
   ctx->options = options;
+
+  /* Writing the new archive over the one being read would destroy
+   * the source halfway through the conversion. */
+  if (fr_archive_get_file (self->archive) != NULL &&
+      g_file_equal (ctx->destination, fr_archive_get_file (self->archive)))
+    {
+      fr_window_show_error (self, _("Could not save the archive"),
+                            _("Choose a different name: the archive "
+                              "cannot be saved over itself"));
+      save_as_ctx_free (ctx);
+      return;
+    }
 
   if (archive_needs_password (self))
     {
@@ -1099,6 +1142,7 @@ static void
 extract_start (ExtractCtx *ctx)
 {
   FrWindow *self = ctx->window;
+  gchar *dest_path;
 
   /* Drop items the user chose to skip. */
   for (gint i = (gint) ctx->items->len - 1; i >= 0; i--)
@@ -1133,10 +1177,13 @@ extract_start (ExtractCtx *ctx)
       return;
     }
 
+  dest_path = g_file_get_path (ctx->result->destination);
   fr_window_begin_operation (self, _("Extracting…"));
-  fr_archive_extract_async (self->archive, ctx->items, self->cancellable,
+  fr_archive_extract_async (self->archive, dest_path, ctx->items,
+                            self->cancellable,
                             fr_window_progress_callback, self,
                             extract_done, ctx);
+  g_free (dest_path);
 }
 
 static void
@@ -1376,7 +1423,19 @@ delete_ctx_free (DeleteCtx *ctx)
   g_object_unref (ctx->window);
   if (ctx->files != NULL)
     g_ptr_array_free (ctx->files, TRUE);
-  g_clear_object (&ctx->backup);
+  if (ctx->backup != NULL)
+    {
+      /* Still owned by us: the deletion did not go through, so the
+       * backup (and its private temporary folder) is not needed. */
+      GFile *dir = g_file_get_parent (ctx->backup);
+      gchar *dir_path = dir != NULL ? g_file_get_path (dir) : NULL;
+
+      if (dir_path != NULL)
+        fr_window_delete_recursively (dir_path);
+      g_free (dir_path);
+      g_clear_object (&dir);
+      g_clear_object (&ctx->backup);
+    }
   g_free (ctx);
 }
 
@@ -1401,8 +1460,7 @@ delete_done (GObject      *source,
       return;
     }
 
-  g_clear_object (&self->undo_backup);
-  g_clear_object (&self->undo_archive);
+  fr_window_clear_undo (self);
   self->undo_backup = ctx->backup;
   ctx->backup = NULL;
   self->undo_archive = g_object_ref (fr_archive_get_file (self->archive));
@@ -1622,8 +1680,7 @@ undo_copy_done (GObject      *source,
       return;
     }
 
-  g_clear_object (&self->undo_backup);
-  g_clear_object (&self->undo_archive);
+  fr_window_clear_undo (self);
   fr_window_show_toast (self, _("Files restored"), NULL, NULL, NULL);
   g_object_unref (ctx->window);
   g_free (ctx);
@@ -1642,6 +1699,16 @@ fr_window_act_undo_delete (GSimpleAction *action,
   (void) parameter;
   if (self->busy || self->undo_backup == NULL)
     return;
+  /* The backup belongs to one specific archive; never restore it
+   * over whatever archive happens to be open now. */
+  if (fr_archive_get_file (self->archive) == NULL ||
+      self->undo_archive == NULL ||
+      !g_file_equal (self->undo_archive, fr_archive_get_file (self->archive)))
+    {
+      fr_window_clear_undo (self);
+      fr_window_refresh_actions (self);
+      return;
+    }
 
   ctx = g_new0 (UndoCtx, 1);
   ctx->window = g_object_ref (self);
@@ -1780,6 +1847,12 @@ rename_dialog_apply (GtkButton *button, gpointer user_data)
     {
       gtk_label_set_text (ctx->error_label,
                           _("The name cannot contain slashes"));
+      g_free (new_name);
+      return;
+    }
+  if (g_strcmp0 (new_name, ".") == 0 || g_strcmp0 (new_name, "..") == 0)
+    {
+      gtk_label_set_text (ctx->error_label, _("This name is not allowed"));
       g_free (new_name);
       return;
     }
@@ -2111,18 +2184,22 @@ copy_start (CopyCtx *ctx)
     {
       FrArchiveFile *file = g_ptr_array_index (ctx->files, i);
       gchar *target = target_root_for_file (self, file, temp_dir, TRUE);
+
+      if (target == NULL)
+        continue;
       ctx->top_targets = g_list_append (ctx->top_targets,
                                         g_file_new_for_path (target));
       g_free (target);
     }
 
   items = fr_window_build_extract_items (self, ctx->files, temp_dir, TRUE);
-  g_free (temp_dir);
 
   fr_window_begin_operation (self, _("Copying…"));
-  fr_archive_extract_async (self->archive, items, self->cancellable,
+  fr_archive_extract_async (self->archive, temp_dir, items,
+                            self->cancellable,
                             fr_window_progress_callback, self,
                             copy_extract_done, ctx);
+  g_free (temp_dir);
   g_ptr_array_free (items, TRUE);
 }
 
@@ -2272,8 +2349,9 @@ open_selected_start (OpenSelectedCtx *ctx)
       return;
     }
 
-  /* The extracted file is left in /tmp for the external
-   * application; the operating system cleans it up eventually. */
+  /* `path` is the extracted file inside a private temporary
+   * folder. It is left there for the external application; the
+   * operating system cleans it up eventually. */
   file = g_file_new_for_path (path);
   g_free (path);
 
@@ -2493,7 +2571,8 @@ fr_window_prepare_drag (FrWindow *self, GtkWidget *row)
     }
 
   items = fr_window_build_extract_items (self, top_files, temp_dir, TRUE);
-  ok = fr_archive_extract_items_sync (self->archive, items, NULL, &error);
+  ok = fr_archive_extract_items_sync (self->archive, temp_dir, items,
+                                      NULL, &error);
   g_ptr_array_free (items, TRUE);
 
   if (!ok)
@@ -2506,14 +2585,26 @@ fr_window_prepare_drag (FrWindow *self, GtkWidget *row)
       return NULL;
     }
 
-  count = top_files->len;
-  files_array = g_new0 (GFile *, count + 1);
-  for (guint i = 0; i < count; i++)
+  files_array = g_new0 (GFile *, top_files->len + 1);
+  count = 0;
+  for (guint i = 0; i < top_files->len; i++)
     {
       FrArchiveFile *file = g_ptr_array_index (top_files, i);
       gchar *target = target_root_for_file (self, file, temp_dir, TRUE);
-      files_array[i] = g_file_new_for_path (target);
+
+      if (target == NULL)
+        continue;
+      files_array[count++] = g_file_new_for_path (target);
       g_free (target);
+    }
+
+  if (count == 0)
+    {
+      g_free (files_array);
+      fr_window_delete_recursively (temp_dir);
+      g_free (temp_dir);
+      g_ptr_array_free (top_files, TRUE);
+      return NULL;
     }
 
   provider = make_file_list_provider (files_array, count);

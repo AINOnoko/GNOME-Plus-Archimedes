@@ -5,10 +5,13 @@
 #include <archive_entry.h>
 
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
-#include <utime.h>
 
 #include <glib/gi18n.h>
 #include <glib/gstdio.h>
@@ -291,19 +294,82 @@ check_cancelled (GCancellable *cancellable, GError **error)
   return FALSE;
 }
 
+/* Key used for every entry lookup (extract targets, excludes,
+ * renames). NULL for entries whose path cannot be made safe. */
 static gchar *
 normalized_entry_path (const gchar *path)
 {
+  return fr_archive_file_sanitize_path (path);
+}
+
+/* Recursively delete a directory tree we created ourselves
+ * (temporary extraction folders). Never follows symbolic links. */
+static void
+delete_tree (const gchar *path)
+{
+  GFile *file = g_file_new_for_path (path);
+  GFileInfo *info;
+
+  info = g_file_query_info (file,
+                            G_FILE_ATTRIBUTE_STANDARD_TYPE ","
+                            G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK,
+                            G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
+                            NULL, NULL);
+  if (info != NULL)
+    {
+      if (g_file_info_get_file_type (info) == G_FILE_TYPE_DIRECTORY &&
+          !g_file_info_get_is_symlink (info))
+        {
+          GFileEnumerator *enumerator = g_file_enumerate_children (
+            file, G_FILE_ATTRIBUTE_STANDARD_NAME,
+            G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, NULL);
+
+          if (enumerator != NULL)
+            {
+              GFileInfo *child_info;
+
+              while ((child_info = g_file_enumerator_next_file (enumerator,
+                                                                NULL, NULL)) != NULL)
+                {
+                  gchar *child = g_build_filename (
+                    path, g_file_info_get_name (child_info), NULL);
+                  delete_tree (child);
+                  g_free (child);
+                  g_object_unref (child_info);
+                }
+              g_object_unref (enumerator);
+            }
+        }
+      g_object_unref (info);
+    }
+  g_file_delete (file, NULL, NULL);
+  g_object_unref (file);
+}
+
+/* TRUE when `path` equals `root` or lies below it. Both must be
+ * absolute, normalized paths. */
+static gboolean
+path_is_inside (const gchar *path, const gchar *root)
+{
   gsize len;
 
-  if (path == NULL)
-    return g_strdup ("");
-  while (g_str_has_prefix (path, "./"))
-    path += 2;
-  len = strlen (path);
-  while (len > 1 && path[len - 1] == '/')
-    len--;
-  return g_strndup (path, len);
+  if (path == NULL || root == NULL)
+    return FALSE;
+  if (g_strcmp0 (root, "/") == 0)
+    return path[0] == '/';
+  len = strlen (root);
+  return strncmp (path, root, len) == 0 &&
+         (path[len] == '\0' || path[len] == '/');
+}
+
+static gchar *
+resolve_real_path (const gchar *path)
+{
+  gchar *resolved = realpath (path, NULL);
+  gchar *copy = g_strdup (resolved);
+
+  free (resolved);
+  return copy;
 }
 
 static struct archive *
@@ -700,8 +766,11 @@ read_zip_comment (GFile *file)
           if (buffer[i] == 0x50 && buffer[i + 1] == 0x4b &&
               buffer[i + 2] == 0x05 && buffer[i + 3] == 0x06)
             {
-              guint16 clen = GUINT16_FROM_LE (buffer[i + 20] |
-                                              (buffer[i + 21] << 8));
+              /* The two bytes are combined by hand in little-endian
+               * order already; no GUINT16_FROM_LE() on top of that
+               * (it would swap again on big-endian hosts). */
+              guint16 clen = (guint16) (buffer[i + 20] |
+                                        (buffer[i + 21] << 8));
               if (i + 22 + clen == read && clen > 0)
                 {
                   gchar *raw = g_strndup ((const gchar *) buffer + i + 22,
@@ -823,14 +892,13 @@ load_archive_sync (const gchar  *path,
   GList *files = NULL;
   GHashTable *seen;
   GList *synthesized = NULL;
+  gboolean encrypted = FALSE;
+  guint skipped = 0;
   int r;
 
   a = open_read_archive (path, password, error);
   if (a == NULL)
     return NULL;
-
-  if (out_encrypted != NULL)
-    *out_encrypted = (archive_read_has_encrypted_entries (a) == 1);
 
   seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 
@@ -849,15 +917,40 @@ load_archive_sync (const gchar  *path,
           archive_read_free (a);
           return NULL;
         }
+      if (pathname == NULL)
+        pathname = archive_entry_pathname (entry);
       if (pathname == NULL || pathname[0] == '\0')
         continue;
+
+      /* Per-entry flag: archive_read_has_encrypted_entries() only
+       * knows the answer once headers have been read, so asking it
+       * right after opening (as before) always said "no". */
+      if (archive_entry_is_encrypted (entry))
+        encrypted = TRUE;
+
+      /* Entries that try to escape the extraction folder
+       * ("../../etc/passwd") are not shown at all: they could
+       * never be extracted safely. */
+      key = normalized_entry_path (pathname);
+      if (key == NULL)
+        {
+          skipped++;
+          continue;
+        }
+      if (g_hash_table_contains (seen, key))
+        {
+          /* Duplicate paths (ZIP allows them): keep the first
+           * occurrence, which is the one the extractor matches. */
+          g_free (key);
+          continue;
+        }
 
       filetype = archive_entry_filetype (entry);
       is_dir = (filetype == AE_IFDIR);
       is_link = (filetype == AE_IFLNK);
 
       file = fr_archive_file_new (
-        pathname,
+        key,
         is_dir ? 0 : (guint64) archive_entry_size (entry),
         0,
         (gint64) archive_entry_mtime (entry),
@@ -869,8 +962,6 @@ load_archive_sync (const gchar  *path,
         archive_entry_uname_utf8 (entry),
         archive_entry_gname_utf8 (entry));
       files = g_list_prepend (files, file);
-
-      key = normalized_entry_path (fr_archive_file_get_full_path (file));
       g_hash_table_add (seen, key);
     }
 
@@ -882,6 +973,14 @@ load_archive_sync (const gchar  *path,
       archive_read_free (a);
       return NULL;
     }
+
+  if (skipped > 0)
+    g_warning ("%s: skipped %u entries with unsafe paths", path, skipped);
+
+  if (archive_read_has_encrypted_entries (a) == 1)
+    encrypted = TRUE;
+  if (out_encrypted != NULL)
+    *out_encrypted = encrypted;
 
   if (out_format_name != NULL)
     {
@@ -960,6 +1059,8 @@ load_thread_func (GTask        *task,
   LoadResult *result = g_new0 (LoadResult, 1);
   GError *error = NULL;
 
+  (void) source_object;
+
   result->files = load_archive_sync (data->path, data->password,
                                      cancellable,
                                      &result->format_name,
@@ -1025,11 +1126,9 @@ fr_archive_load_finish (FrArchive    *self,
   self->format_name = g_strdup (load_result->format_name);
   if (self->format_name == NULL || self->format_name[0] == '\0')
     {
-      gchar *basename = self->file != NULL ? g_file_get_basename (self->file)
-                                           : g_strdup ("");
       g_free (self->format_name);
-      self->format_name = g_strconcat (basename, "", NULL);
-      g_free (basename);
+      self->format_name = self->file != NULL ? g_file_get_basename (self->file)
+                                             : g_strdup ("");
     }
   self->encrypted = load_result->encrypted;
   self->writable = fr_archive_get_writable_format (self) != NULL;
@@ -1114,6 +1213,8 @@ create_thread_func (GTask        *task,
   GError *error = NULL;
   gboolean ok;
 
+  (void) source_object;
+
   if (check_cancelled (cancellable, &error))
     {
       g_free (path);
@@ -1173,6 +1274,10 @@ fr_archive_create_finish (FrArchive    *self,
 
   fr_archive_set_file (self, data->destination);
   fr_archive_set_password (self, data->options->password);
+  /* The format was chosen explicitly; do not depend on the
+   * extension guess made by fr_archive_set_file(). */
+  g_free (self->format_id);
+  self->format_id = g_strdup (format != NULL ? format->id : NULL);
   self->compression_level = data->options->compression_level;
   self->encrypted = data->options->password != NULL &&
                     data->options->password[0] != '\0';
@@ -1198,6 +1303,7 @@ typedef struct
   GPtrArray        *items;      /* owned copies of FrExtractItem     */
   gchar            *path;
   gchar            *password;
+  gchar            *destination;
   GCancellable     *cancellable;
   FrProgressCallback progress_callback;
   gpointer          progress_data;
@@ -1226,194 +1332,447 @@ extract_task_data_free (gpointer data)
     g_ptr_array_free (task_data->items, TRUE);
   g_free (task_data->path);
   g_free (task_data->password);
+  g_free (task_data->destination);
   g_clear_object (&task_data->cancellable);
   g_free (task_data);
+}
+
+/* Containment state shared by all entries of one extraction. */
+typedef struct
+{
+  gchar *root_lexical;   /* g_canonicalize_filename() of the root   */
+  gchar *root_real;      /* realpath() of the root                   */
+} ExtractRoot;
+
+static gboolean
+extract_root_init (ExtractRoot  *root,
+                   const gchar  *destination,
+                   GError      **error)
+{
+  if (destination == NULL || destination[0] == '\0' ||
+      !g_path_is_absolute (destination))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                   _("The destination folder is not valid"));
+      return FALSE;
+    }
+  if (g_mkdir_with_parents (destination, 0755) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not create the folder “%s”: %s"),
+                   destination, g_strerror (errno));
+      return FALSE;
+    }
+  root->root_lexical = g_canonicalize_filename (destination, NULL);
+  root->root_real = resolve_real_path (destination);
+  if (root->root_real == NULL)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not create the folder “%s”: %s"),
+                   destination, g_strerror (errno));
+      g_free (root->root_lexical);
+      root->root_lexical = NULL;
+      return FALSE;
+    }
+  return TRUE;
+}
+
+static void
+extract_root_clear (ExtractRoot *root)
+{
+  g_free (root->root_lexical);
+  g_free (root->root_real);
+}
+
+static void
+set_escape_error (GError **error, const gchar *entry)
+{
+  g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
+               _("Refusing to extract “%s”: it would be written outside "
+                 "of the destination folder"), entry);
+}
+
+/* Validate one target path and create its parent folder.
+ *
+ * Two independent checks: the *lexical* one rejects targets that
+ * do not start with the destination (e.g. "../" tricks that
+ * slipped past the UI), the *physical* one resolves the parent
+ * folder with realpath() and rejects it if it is not below the
+ * real destination — that is what stops the classic attack where
+ * the archive first ships a symlink "x -> /home/victim" and then
+ * a file "x/.bashrc".
+ *
+ * Returns the canonical target (to be freed) or NULL. */
+static gchar *
+prepare_target (const ExtractRoot *root,
+                const gchar       *target,
+                const gchar       *entry,
+                GError           **error)
+{
+  gchar *canonical, *parent, *real_parent;
+
+  canonical = g_canonicalize_filename (target, root->root_lexical);
+  if (!path_is_inside (canonical, root->root_lexical) ||
+      g_strcmp0 (canonical, root->root_lexical) == 0)
+    {
+      set_escape_error (error, entry);
+      g_free (canonical);
+      return NULL;
+    }
+
+  parent = g_path_get_dirname (canonical);
+  if (g_mkdir_with_parents (parent, 0755) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not create the folder “%s”: %s"),
+                   parent, g_strerror (errno));
+      g_free (parent);
+      g_free (canonical);
+      return NULL;
+    }
+  real_parent = resolve_real_path (parent);
+  g_free (parent);
+  if (real_parent == NULL || !path_is_inside (real_parent, root->root_real))
+    {
+      set_escape_error (error, entry);
+      g_free (real_parent);
+      g_free (canonical);
+      return NULL;
+    }
+  g_free (real_parent);
+  return canonical;
+}
+
+/* If something already sits at `target` and it is a symlink, remove
+ * it: a regular file must never be written *through* a link. */
+static gboolean
+remove_existing_symlink (const gchar *target, GError **error)
+{
+  struct stat st;
+
+  if (lstat (target, &st) != 0)
+    return TRUE;            /* nothing there, fine */
+  if (S_ISLNK (st.st_mode) && g_unlink (target) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not replace “%s”: %s"),
+                   target, g_strerror (errno));
+      return FALSE;
+    }
+  return TRUE;
+}
+
+static void
+restore_mtime (const gchar *target, struct archive_entry *entry)
+{
+  struct timespec times[2];
+
+  if (!archive_entry_mtime_is_set (entry) || archive_entry_mtime (entry) == 0)
+    return;
+  times[0].tv_sec = archive_entry_mtime (entry);
+  times[0].tv_nsec = 0;
+  times[1] = times[0];
+  /* AT_SYMLINK_NOFOLLOW: the mtime of a link entry must be applied
+   * to the link itself, never to whatever it points at. */
+  utimensat (AT_FDCWD, target, times, AT_SYMLINK_NOFOLLOW);
+}
+
+static gboolean
+write_entry_data (struct archive     *a,
+                  struct archive_entry *entry,
+                  const gchar        *target,
+                  const gchar        *key,
+                  GCancellable       *cancellable,
+                  FrProgressCallback  progress_callback,
+                  gpointer            progress_data,
+                  guint64             done_before,
+                  guint64             total,
+                  guint64            *entry_done,
+                  GError            **error)
+{
+  char buffer[64 * 1024];
+  mode_t perm = archive_entry_perm (entry) & 0777;
+  int fd;
+
+  if (!remove_existing_symlink (target, error))
+    return FALSE;
+
+  /* O_NOFOLLOW: never follow a link planted at the final path. */
+  fd = open (target, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC,
+             0644);
+  if (fd < 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not write “%s”: %s"), target, g_strerror (errno));
+      return FALSE;
+    }
+
+  while (TRUE)
+    {
+      la_ssize_t n = archive_read_data (a, buffer, sizeof (buffer));
+      const char *p = buffer;
+
+      if (n == 0)
+        break;
+      if (n < 0)
+        {
+          close (fd);
+          set_libarchive_error (error, a,
+                                _("Error while extracting the archive"));
+          return FALSE;
+        }
+      if (check_cancelled (cancellable, error))
+        {
+          close (fd);
+          return FALSE;
+        }
+      while (n > 0)
+        {
+          ssize_t written = write (fd, p, (size_t) n);
+
+          if (written < 0)
+            {
+              if (errno == EINTR)
+                continue;
+              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                           _("Could not write “%s”: %s"),
+                           target, g_strerror (errno));
+              close (fd);
+              return FALSE;
+            }
+          p += written;
+          n -= written;
+          *entry_done += (guint64) written;
+        }
+      report_progress (progress_callback, progress_data,
+                       done_before + *entry_done, total, key);
+    }
+
+  /* Permissions from the archive, minus set-id/sticky bits; an
+   * entry with no permission bits at all still gets a usable file. */
+  if (perm == 0)
+    perm = 0644;
+  fchmod (fd, perm);
+
+  if (close (fd) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not write “%s”: %s"), target, g_strerror (errno));
+      return FALSE;
+    }
+  return TRUE;
 }
 
 static gboolean
 extract_items_sync (const gchar      *archive_path,
                     const gchar      *password,
+                    const gchar      *destination,
                     GPtrArray        *items,
                     GCancellable     *cancellable,
                     FrProgressCallback progress_callback,
                     gpointer          progress_data,
                     GError          **error)
 {
-  struct archive *a;
+  struct archive *a = NULL;
   struct archive_entry *entry;
   GHashTable *targets;
+  ExtractRoot root = { NULL, NULL };
   guint64 total = 0, done = 0;
-  char buffer[64 * 1024];
+  gchar *key = NULL, *target = NULL;
+  gboolean ok = FALSE;
   int r;
+
+  if (!extract_root_init (&root, destination, error))
+    return FALSE;
 
   targets = g_hash_table_new (g_str_hash, g_str_equal);
   for (guint i = 0; i < items->len; i++)
     {
       FrExtractItem *item = g_ptr_array_index (items, i);
 
+      if (item->target_path == NULL)
+        continue;
       g_hash_table_insert (targets,
                            (gpointer) fr_archive_file_get_full_path (item->file),
                            item->target_path);
-      total += fr_archive_file_get_size (item->file);
+      if (!fr_archive_file_get_is_directory (item->file))
+        total += fr_archive_file_get_size (item->file);
     }
 
   a = open_read_archive (archive_path, password, error);
   if (a == NULL)
-    {
-      g_hash_table_destroy (targets);
-      return FALSE;
-    }
+    goto out;
 
   while ((r = archive_read_next_header (a, &entry)) == ARCHIVE_OK)
     {
       const gchar *pathname = archive_entry_pathname_utf8 (entry);
-      gchar *key, *target;
       const gchar *target_path;
-      gboolean is_dir, is_link;
+      const gchar *hardlink;
+      mode_t filetype;
       guint64 entry_done = 0;
 
       if (check_cancelled (cancellable, error))
-        {
-          archive_read_free (a);
-          g_hash_table_destroy (targets);
-          return FALSE;
-        }
-      if (pathname == NULL)
-        continue;
+        goto out;
 
+      if (pathname == NULL)
+        pathname = archive_entry_pathname (entry);
       key = normalized_entry_path (pathname);
+      if (key == NULL)
+        continue;
       target_path = g_hash_table_lookup (targets, key);
       if (target_path == NULL)
         {
-          g_free (key);
+          g_clear_pointer (&key, g_free);
           continue;
         }
-      target = g_strdup (target_path);
+      /* Each entry is extracted once even if the archive repeats
+       * the path (duplicates are hidden by the loader). */
+      g_hash_table_remove (targets, key);
 
-      is_dir = (archive_entry_filetype (entry) == AE_IFDIR);
-      is_link = (archive_entry_filetype (entry) == AE_IFLNK);
+      target = prepare_target (&root, target_path, key, error);
+      if (target == NULL)
+        goto out;
 
-      if (is_dir)
+      filetype = archive_entry_filetype (entry);
+      hardlink = archive_entry_hardlink_utf8 (entry);
+      if (hardlink == NULL)
+        hardlink = archive_entry_hardlink (entry);
+
+      if (filetype == AE_IFDIR)
         {
-          g_mkdir_with_parents (target, 0755);
+          gchar *real;
+
+          if (g_mkdir_with_parents (target, 0755) != 0)
+            {
+              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                           _("Could not create the folder “%s”: %s"),
+                           target, g_strerror (errno));
+              goto out;
+            }
+          real = resolve_real_path (target);
+          if (real == NULL || !path_is_inside (real, root.root_real))
+            {
+              g_free (real);
+              set_escape_error (error, key);
+              goto out;
+            }
+          g_free (real);
         }
-      else if (is_link)
+      else if (filetype == AE_IFLNK)
         {
-          gchar *parent = g_path_get_dirname (target);
           const gchar *link_target = archive_entry_symlink_utf8 (entry);
 
-          g_mkdir_with_parents (parent, 0755);
-          g_free (parent);
-          if (g_file_test (target, G_FILE_TEST_EXISTS))
-            g_unlink (target);
-          if (link_target == NULL || symlink (link_target, target) != 0)
+          if (link_target == NULL)
+            link_target = archive_entry_symlink (entry);
+          if (link_target == NULL || link_target[0] == '\0')
             {
-              g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+              g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
                            _("Could not create link “%s”"), key);
-              g_free (key);
-              g_free (target);
-              archive_read_free (a);
-              g_hash_table_destroy (targets);
-              return FALSE;
+              goto out;
             }
+          /* Replace whatever is there (a file or a stale link). */
+          g_unlink (target);
+          if (symlink (link_target, target) != 0)
+            {
+              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                           _("Could not create link “%s”: %s"),
+                           key, g_strerror (errno));
+              goto out;
+            }
+        }
+      else if (hardlink != NULL && archive_entry_size (entry) == 0)
+        {
+          /* tar hard links carry no data: link to the already
+           * extracted original, which must be part of this run. */
+          gchar *source_key = normalized_entry_path (hardlink);
+          FrExtractItem *source_item = NULL;
+
+          for (guint i = 0; source_key != NULL && i < items->len; i++)
+            {
+              FrExtractItem *item = g_ptr_array_index (items, i);
+
+              if (item->target_path != NULL &&
+                  g_strcmp0 (fr_archive_file_get_full_path (item->file),
+                             source_key) == 0)
+                {
+                  source_item = item;
+                  break;
+                }
+            }
+          g_free (source_key);
+
+          if (source_item == NULL)
+            {
+              g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
+                           _("“%s” is a hard link to “%s”, which is not "
+                             "being extracted"), key, hardlink);
+              goto out;
+            }
+          {
+            /* The link source must live inside the destination too;
+             * otherwise an archive could pull arbitrary files in. */
+            gchar *source_canonical =
+              g_canonicalize_filename (source_item->target_path,
+                                       root.root_lexical);
+            gboolean inside = path_is_inside (source_canonical,
+                                              root.root_lexical);
+            g_free (source_canonical);
+            if (!inside)
+              {
+                set_escape_error (error, key);
+                goto out;
+              }
+          }
+          g_unlink (target);
+          if (link (source_item->target_path, target) != 0)
+            {
+              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                           _("Could not create link “%s”: %s"),
+                           key, g_strerror (errno));
+              goto out;
+            }
+        }
+      else if (filetype == AE_IFREG)
+        {
+          if (!write_entry_data (a, entry, target, key, cancellable,
+                                 progress_callback, progress_data,
+                                 done, total, &entry_done, error))
+            goto out;
         }
       else
         {
-          gchar *parent = g_path_get_dirname (target);
-          FILE *out;
-
-          g_mkdir_with_parents (parent, 0755);
-          g_free (parent);
-
-          out = g_fopen (target, "wb");
-          if (out == NULL)
-            {
-              g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                           _("Could not write “%s”: %s"),
-                           target, g_strerror (errno));
-              g_free (key);
-              g_free (target);
-              archive_read_free (a);
-              g_hash_table_destroy (targets);
-              return FALSE;
-            }
-
-          while (TRUE)
-            {
-              la_ssize_t n = archive_read_data (a, buffer, sizeof (buffer));
-
-              if (n == 0)
-                break;
-              if (n < 0)
-                {
-                  fclose (out);
-                  set_libarchive_error (error, a,
-                                        _("Error while extracting the archive"));
-                  g_free (key);
-                  g_free (target);
-                  archive_read_free (a);
-                  g_hash_table_destroy (targets);
-                  return FALSE;
-                }
-              if (check_cancelled (cancellable, error))
-                {
-                  fclose (out);
-                  g_free (key);
-                  g_free (target);
-                  archive_read_free (a);
-                  g_hash_table_destroy (targets);
-                  return FALSE;
-                }
-              if (fwrite (buffer, 1, (size_t) n, out) != (size_t) n)
-                {
-                  fclose (out);
-                  g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                               _("Could not write “%s”: %s"),
-                               target, g_strerror (errno));
-                  g_free (key);
-                  g_free (target);
-                  archive_read_free (a);
-                  g_hash_table_destroy (targets);
-                  return FALSE;
-                }
-              entry_done += (guint64) n;
-              report_progress (progress_callback, progress_data,
-                               done + entry_done, total, key);
-            }
-          fclose (out);
-
-          mode_t mode = archive_entry_mode (entry);
-          if (mode != 0)
-            chmod (target, mode & 0777);
+          /* Devices, FIFOs, sockets: never materialize those from
+           * untrusted input. */
+          g_clear_pointer (&key, g_free);
+          g_clear_pointer (&target, g_free);
+          continue;
         }
 
-      /* Restore the modification time. */
-      {
-        struct utimbuf times;
-        times.actime = (time_t) archive_entry_mtime (entry);
-        times.modtime = (time_t) archive_entry_mtime (entry);
-        if (times.modtime != 0)
-          utime (target, &times);
-      }
+      restore_mtime (target, entry);
 
       done += entry_done;
       report_progress (progress_callback, progress_data, done, total, key);
-      g_free (key);
-      g_free (target);
+      g_clear_pointer (&key, g_free);
+      g_clear_pointer (&target, g_free);
     }
 
   if (r != ARCHIVE_EOF)
     {
       set_libarchive_error (error, a, _("Error while extracting the archive"));
-      archive_read_free (a);
-      g_hash_table_destroy (targets);
-      return FALSE;
+      goto out;
     }
 
-  archive_read_free (a);
-  g_hash_table_destroy (targets);
   report_progress (progress_callback, progress_data, total, total, NULL);
-  return TRUE;
+  ok = TRUE;
+
+out:
+  g_free (key);
+  g_free (target);
+  if (a != NULL)
+    archive_read_free (a);
+  g_hash_table_destroy (targets);
+  extract_root_clear (&root);
+  return ok;
 }
 
 static void
@@ -1426,9 +1785,11 @@ extract_thread_func (GTask        *task,
   GError *error = NULL;
   gboolean ok;
 
-  ok = extract_items_sync (data->path, data->password, data->items,
-                           cancellable, data->progress_callback,
-                           data->progress_data, &error);
+  (void) source_object;
+  ok = extract_items_sync (data->path, data->password, data->destination,
+                           data->items, cancellable,
+                           data->progress_callback, data->progress_data,
+                           &error);
   if (!ok)
     g_task_return_error (task, error);
   else
@@ -1437,6 +1798,7 @@ extract_thread_func (GTask        *task,
 
 void
 fr_archive_extract_async (FrArchive         *self,
+                          const gchar       *destination_dir,
                           GPtrArray         *items,
                           GCancellable      *cancellable,
                           FrProgressCallback progress_callback,
@@ -1449,12 +1811,14 @@ fr_archive_extract_async (FrArchive         *self,
 
   g_return_if_fail (FR_IS_ARCHIVE (self));
   g_return_if_fail (self->file != NULL);
+  g_return_if_fail (destination_dir != NULL);
   g_return_if_fail (items != NULL);
 
   data = g_new0 (ExtractTaskData, 1);
   data->items = copy_extract_items (items);
   data->path = g_file_get_path (self->file);
   data->password = g_strdup (self->password);
+  data->destination = g_strdup (destination_dir);
   data->cancellable = cancellable != NULL ? g_object_ref (cancellable) : NULL;
   data->progress_callback = progress_callback;
   data->progress_data = progress_data;
@@ -1477,19 +1841,22 @@ fr_archive_extract_finish (FrArchive    *self,
 
 gboolean
 fr_archive_extract_items_sync (FrArchive    *self,
+                               const gchar  *destination_dir,
                                GPtrArray    *items,
                                GCancellable *cancellable,
                                GError      **error)
 {
   gchar *path;
+  gboolean ok;
 
   g_return_val_if_fail (FR_IS_ARCHIVE (self), FALSE);
   g_return_val_if_fail (self->file != NULL, FALSE);
+  g_return_val_if_fail (destination_dir != NULL, FALSE);
   g_return_val_if_fail (items != NULL, FALSE);
 
   path = g_file_get_path (self->file);
-  gboolean ok = extract_items_sync (path, self->password, items,
-                                    cancellable, NULL, NULL, error);
+  ok = extract_items_sync (path, self->password, destination_dir, items,
+                           cancellable, NULL, NULL, error);
   g_free (path);
   return ok;
 }
@@ -1511,46 +1878,29 @@ fr_archive_extract_to_temp_sync (FrArchive      *self,
   if (dir == NULL)
     return FALSE;
 
-  target = g_build_path ("/", dir,
-                         fr_archive_file_get_name (file), NULL);
+  target = g_build_filename (dir, fr_archive_file_get_name (file), NULL);
   items = g_ptr_array_new_with_free_func (fr_extract_item_free);
   g_ptr_array_add (items, fr_extract_item_new (file, target));
-  g_free (target);
 
-  ok = fr_archive_extract_items_sync (self, items, NULL, error);
+  ok = fr_archive_extract_items_sync (self, dir, items, NULL, error);
   g_ptr_array_free (items, TRUE);
 
   if (!ok)
     {
-      /* Best-effort recursive cleanup of the partial extraction. */
-      GFile *dir_file = g_file_new_for_path (dir);
-      GFileEnumerator *enumerator = g_file_enumerate_children (
-        dir_file, G_FILE_ATTRIBUTE_STANDARD_NAME,
-        G_FILE_QUERY_INFO_NONE, NULL, NULL);
-
-      if (enumerator != NULL)
-        {
-          GFileInfo *child_info;
-          while ((child_info = g_file_enumerator_next_file (enumerator, NULL, NULL)) != NULL)
-            {
-              GFile *child = g_file_get_child (dir_file,
-                                               g_file_info_get_name (child_info));
-              g_file_delete (child, NULL, NULL);
-              g_object_unref (child);
-              g_object_unref (child_info);
-            }
-          g_object_unref (enumerator);
-        }
-      g_file_delete (dir_file, NULL, NULL);
-      g_object_unref (dir_file);
+      delete_tree (dir);
       g_free (dir);
+      g_free (target);
       return FALSE;
     }
+  g_free (dir);
 
+  /* The caller gets the extracted *file*, not its temporary folder
+   * (handing the folder to GtkFileLauncher opened a file manager
+   * instead of the document). */
   if (out_path != NULL)
-    *out_path = dir;
+    *out_path = target;
   else
-    g_free (dir);
+    g_free (target);
   return TRUE;
 }
 
@@ -1560,11 +1910,14 @@ fr_archive_extract_to_temp_sync (FrArchive      *self,
 typedef struct
 {
   gchar            *archive_path;
+  gchar            *tmp_path;     /* set while rewriting               */
   gchar            *password;
   const FrFormatInfo *format;
   gint              compression_level;
   GHashTable       *excludes;     /* full-path -> NULL                 */
+  GPtrArray        *exclude_dirs; /* folders: everything below goes    */
   GHashTable       *renames;      /* old full-path -> new full-path    */
+  GPtrArray        *rename_dirs;  /* folders among the renames         */
   GList            *add_files;    /* GFile list (refs owned)           */
   gchar            *add_dest;     /* folder inside archive, "" = root  */
   GCancellable     *cancellable;
@@ -1581,13 +1934,74 @@ rewrite_task_data_free (gpointer data)
   if (task_data == NULL)
     return;
   g_free (task_data->archive_path);
+  g_free (task_data->tmp_path);
   g_free (task_data->password);
   g_hash_table_destroy (task_data->excludes);
+  g_ptr_array_free (task_data->exclude_dirs, TRUE);
   g_hash_table_destroy (task_data->renames);
+  g_ptr_array_free (task_data->rename_dirs, TRUE);
   g_list_free_full (task_data->add_files, g_object_unref);
   g_free (task_data->add_dest);
   g_clear_object (&task_data->cancellable);
   g_free (task_data);
+}
+
+static gboolean
+has_dir_prefix (const gchar *key, const gchar *dir)
+{
+  gsize len = strlen (dir);
+
+  return strncmp (key, dir, len) == 0 && key[len] == '/';
+}
+
+static gboolean
+entry_is_excluded (RewriteTaskData *data, const gchar *key)
+{
+  if (g_hash_table_contains (data->excludes, key))
+    return TRUE;
+  for (guint i = 0; i < data->exclude_dirs->len; i++)
+    if (has_dir_prefix (key, g_ptr_array_index (data->exclude_dirs, i)))
+      return TRUE;
+  return FALSE;
+}
+
+/* New path for `key` under the pending renames, or NULL. Renaming a
+ * folder moves everything below it as well. */
+static gchar *
+entry_renamed_path (RewriteTaskData *data, const gchar *key)
+{
+  const gchar *direct = g_hash_table_lookup (data->renames, key);
+
+  if (direct != NULL)
+    return g_strdup (direct);
+  for (guint i = 0; i < data->rename_dirs->len; i++)
+    {
+      const gchar *old_dir = g_ptr_array_index (data->rename_dirs, i);
+
+      if (has_dir_prefix (key, old_dir))
+        {
+          const gchar *new_dir = g_hash_table_lookup (data->renames, old_dir);
+
+          if (new_dir != NULL)
+            return g_strconcat (new_dir, key + strlen (old_dir), NULL);
+        }
+    }
+  return NULL;
+}
+
+/* Path inside the archive for a local file being added. */
+static gchar *
+archive_path_for_added_file (RewriteTaskData *data, GFile *file)
+{
+  gchar *basename = g_file_get_basename (file);
+  gchar *archive_path;
+
+  if (data->add_dest != NULL && data->add_dest[0] != '\0')
+    archive_path = g_build_path ("/", data->add_dest, basename, NULL);
+  else
+    archive_path = g_strdup (basename);
+  g_free (basename);
+  return archive_path;
 }
 
 static guint64
@@ -1640,6 +2054,18 @@ add_local_file_recursive (struct archive *wa,
                           guint64        *done_bytes,
                           GError        **error);
 
+/* Local file names are UTF-8 on every sane system, in which case
+ * the entry is flagged as such (ZIP: EFS bit) so other tools do
+ * not mangle non-ASCII names. Raw bytes are passed through as-is. */
+static void
+set_entry_pathname (struct archive_entry *entry, const gchar *path)
+{
+  if (g_utf8_validate (path, -1, NULL))
+    archive_entry_set_pathname_utf8 (entry, path);
+  else
+    archive_entry_set_pathname (entry, path);
+}
+
 static gboolean
 write_local_regular_file (struct archive  *wa,
                           GFile           *file,
@@ -1654,7 +2080,7 @@ write_local_regular_file (struct archive  *wa,
   char buffer[64 * 1024];
   int r;
 
-  archive_entry_set_pathname (entry, archive_path);
+  set_entry_pathname (entry, archive_path);
   archive_entry_set_size (entry, (la_int64_t) g_file_info_get_size (info));
   archive_entry_set_filetype (entry, AE_IFREG);
   archive_entry_set_perm (entry,
@@ -1718,9 +2144,23 @@ add_local_file_recursive (struct archive   *wa,
   GFileInfo *info;
   GFileType type;
   gboolean ok = TRUE;
+  gchar *local_path;
 
   if (check_cancelled (data->cancellable, error))
     return FALSE;
+
+  /* Never pack the archive into itself (or the temporary file it
+   * is being rewritten to): the user can drop the folder that
+   * contains the archive onto the window. */
+  local_path = g_file_get_path (file);
+  if (local_path != NULL &&
+      (g_strcmp0 (local_path, data->archive_path) == 0 ||
+       g_strcmp0 (local_path, data->tmp_path) == 0))
+    {
+      g_free (local_path);
+      return TRUE;
+    }
+  g_free (local_path);
 
   info = g_file_query_info (file,
                             G_FILE_ATTRIBUTE_STANDARD_TYPE ","
@@ -1743,7 +2183,7 @@ add_local_file_recursive (struct archive   *wa,
       const gchar *target =
         g_file_info_get_symlink_target (info);
 
-      archive_entry_set_pathname (entry, archive_path);
+      set_entry_pathname (entry, archive_path);
       archive_entry_set_filetype (entry, AE_IFLNK);
       archive_entry_set_perm (entry, 0777);
       if (target != NULL)
@@ -1762,7 +2202,7 @@ add_local_file_recursive (struct archive   *wa,
       gchar *dir_path = g_strconcat (archive_path, "/", NULL);
       GFileEnumerator *enumerator;
 
-      archive_entry_set_pathname (entry, dir_path);
+      set_entry_pathname (entry, dir_path);
       archive_entry_set_filetype (entry, AE_IFDIR);
       archive_entry_set_perm (entry, 0755);
       archive_entry_set_mtime (entry,
@@ -1842,6 +2282,7 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
   int tmp_fd, r;
   char buffer[64 * 1024];
   guint64 done = 0;
+  struct stat original_st;
 
   if (data->format == NULL || !data->format->writable)
     {
@@ -1861,6 +2302,13 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
       return FALSE;
     }
   close (tmp_fd);
+  g_free (data->tmp_path);
+  data->tmp_path = g_strdup (tmp_path);
+
+  /* g_mkstemp() creates the file 0600; carry the permissions of the
+   * original over so the rename below does not silently change them. */
+  if (stat (data->archive_path, &original_st) == 0)
+    (void) chmod (tmp_path, original_st.st_mode & 07777);
 
   ra = open_read_archive (data->archive_path, data->password, error);
   if (ra == NULL)
@@ -1889,29 +2337,34 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
     {
       const gchar *pathname = archive_entry_pathname_utf8 (entry);
       gchar *key;
-      const gchar *new_name;
+      gchar *new_name;
 
       if (check_cancelled (data->cancellable, error))
         goto cleanup;
 
       if (pathname == NULL)
-        continue;
+        pathname = archive_entry_pathname (entry);
+      /* Unsafe paths get no key: they are neither matched by the
+       * excludes/renames nor dropped — copied through verbatim. */
       key = normalized_entry_path (pathname);
+      if (key == NULL)
+        key = g_strdup ("");
 
-      if (g_hash_table_contains (data->excludes, key))
+      if (key[0] != '\0' && entry_is_excluded (data, key))
         {
           g_free (key);
           continue;
         }
 
-      new_name = g_hash_table_lookup (data->renames, key);
+      new_name = key[0] != '\0' ? entry_renamed_path (data, key) : NULL;
       if (new_name != NULL)
         {
           gboolean is_dir = archive_entry_filetype (entry) == AE_IFDIR;
           gchar *renamed = is_dir ? g_strconcat (new_name, "/", NULL)
                                   : g_strdup (new_name);
-          archive_entry_set_pathname (entry, renamed);
+          set_entry_pathname (entry, renamed);
           g_free (renamed);
+          g_free (new_name);
         }
 
       if (archive_write_header (wa, entry) != ARCHIVE_OK)
@@ -1963,14 +2416,7 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
   for (GList *l = data->add_files; l != NULL; l = l->next)
     {
       GFile *file = l->data;
-      gchar *basename = g_file_get_basename (file);
-      gchar *archive_path;
-
-      if (data->add_dest != NULL && data->add_dest[0] != '\0')
-        archive_path = g_build_path ("/", data->add_dest, basename, NULL);
-      else
-        archive_path = g_strdup (basename);
-      g_free (basename);
+      gchar *archive_path = archive_path_for_added_file (data, file);
 
       if (!add_local_file_recursive (wa, file, archive_path, data,
                                      &done, error))
@@ -2028,8 +2474,10 @@ rewrite_task_data_new (FrArchive *self)
   data->compression_level = self->compression_level;
   data->excludes = g_hash_table_new_full (g_str_hash, g_str_equal,
                                           g_free, NULL);
+  data->exclude_dirs = g_ptr_array_new_with_free_func (g_free);
   data->renames = g_hash_table_new_full (g_str_hash, g_str_equal,
                                          g_free, g_free);
+  data->rename_dirs = g_ptr_array_new_with_free_func (g_free);
   data->add_dest = g_strdup ("");
   data->total_bytes = self->total_size;
   return data;
@@ -2045,6 +2493,8 @@ rewrite_thread_func (GTask        *task,
   GError *error = NULL;
   gboolean ok;
 
+  (void) source_object;
+  (void) cancellable;
   ok = rewrite_archive_sync (data, &error);
   if (!ok)
     g_task_return_error (task, error);
@@ -2110,13 +2560,24 @@ fr_archive_add_async (FrArchive         *self,
 
   data = rewrite_task_data_new (self);
   g_free (data->add_dest);
-  data->add_dest = g_strdup (dest_path != NULL ? dest_path : "");
+  data->add_dest = fr_archive_file_sanitize_path (dest_path);
+  if (data->add_dest == NULL)
+    data->add_dest = g_strdup ("");
 
   for (GList *l = files; l != NULL; l = l->next)
     {
+      gchar *archive_path;
+
       data->add_files = g_list_append (data->add_files,
                                        g_object_ref (l->data));
       data->total_bytes += local_file_total_size (l->data);
+
+      /* Adding replaces: an existing entry with the same path (and,
+       * for folders, everything below it) is dropped instead of
+       * ending up twice in the archive. */
+      archive_path = archive_path_for_added_file (data, l->data);
+      g_hash_table_add (data->excludes, g_strdup (archive_path));
+      g_ptr_array_add (data->exclude_dirs, archive_path);
     }
 
   fr_archive_rewrite_async_internal (self, data, cancellable,
@@ -2151,8 +2612,13 @@ fr_archive_delete_async (FrArchive         *self,
   for (guint i = 0; i < files->len; i++)
     {
       FrArchiveFile *file = g_ptr_array_index (files, i);
-      g_hash_table_add (data->excludes,
-                        g_strdup (fr_archive_file_get_full_path (file)));
+      const gchar *full_path = fr_archive_file_get_full_path (file);
+
+      g_hash_table_add (data->excludes, g_strdup (full_path));
+      /* Deleting a folder deletes its contents too; otherwise the
+       * children would be left behind as orphans. */
+      if (fr_archive_file_get_is_directory (file))
+        g_ptr_array_add (data->exclude_dirs, g_strdup (full_path));
     }
 
   fr_archive_rewrite_async_internal (self, data, cancellable,
@@ -2177,16 +2643,30 @@ fr_archive_rename_async (FrArchive         *self,
                          gpointer           user_data)
 {
   RewriteTaskData *data;
+  gchar *safe_new_path;
 
   g_return_if_fail (FR_IS_ARCHIVE (self));
   g_return_if_fail (self->file != NULL);
   g_return_if_fail (FR_IS_ARCHIVE_FILE (file));
   g_return_if_fail (new_full_path != NULL);
 
+  safe_new_path = fr_archive_file_sanitize_path (new_full_path);
+  if (safe_new_path == NULL)
+    {
+      g_task_report_new_error (self, callback, user_data,
+                               fr_archive_rename_async,
+                               G_IO_ERROR, G_IO_ERROR_INVALID_FILENAME,
+                               _("“%s” is not a valid name"), new_full_path);
+      return;
+    }
+
   data = rewrite_task_data_new (self);
   g_hash_table_insert (data->renames,
                        g_strdup (fr_archive_file_get_full_path (file)),
-                       g_strdup (new_full_path));
+                       safe_new_path);
+  if (fr_archive_file_get_is_directory (file))
+    g_ptr_array_add (data->rename_dirs,
+                     g_strdup (fr_archive_file_get_full_path (file)));
 
   fr_archive_rewrite_async_internal (self, data, cancellable,
                                      NULL, NULL, callback, user_data);
@@ -2244,24 +2724,26 @@ test_thread_func (GTask        *task,
       return;
     }
 
-  if (archive_read_has_encrypted_entries (a) == 1 &&
-      (data->password == NULL || data->password[0] == '\0'))
-    {
-      /* Reading the headers may still work, but the data cannot be
-       * verified without the password. */
-      g_set_error (&error, FR_ARCHIVE_ERROR,
-                   FR_ARCHIVE_ERROR_PASSWORD_NEEDED,
-                   _("A password is needed to test this archive"));
-      archive_read_free (a);
-      g_task_return_error (task, error);
-      return;
-    }
+  (void) source_object;
 
   while ((r = archive_read_next_header (a, &entry)) == ARCHIVE_OK)
     {
       count++;
       if (check_cancelled (cancellable, &error))
         {
+          archive_read_free (a);
+          g_task_return_error (task, error);
+          return;
+        }
+      /* Reading the headers works without the password, but the
+       * data cannot be verified. (This has to be checked per entry:
+       * before the first header libarchive does not know yet.) */
+      if (archive_entry_is_encrypted (entry) &&
+          (data->password == NULL || data->password[0] == '\0'))
+        {
+          g_set_error (&error, FR_ARCHIVE_ERROR,
+                       FR_ARCHIVE_ERROR_PASSWORD_NEEDED,
+                       _("A password is needed to test this archive"));
           archive_read_free (a);
           g_task_return_error (task, error);
           return;
@@ -2294,14 +2776,15 @@ test_thread_func (GTask        *task,
         }
     }
 
-  archive_read_free (a);
   if (r != ARCHIVE_EOF)
     {
-      g_set_error (&error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
-                   _("The archive is damaged"));
+      set_libarchive_error (&error, a, _("The archive is damaged"));
+      archive_read_free (a);
       g_task_return_error (task, error);
       return;
     }
+  archive_read_free (a);
+  (void) count;
 
   if (data->progress_callback != NULL)
     data->progress_callback (1.0, NULL, data->progress_data);
