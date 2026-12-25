@@ -1,0 +1,698 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
+      "name": "profile-debug",
+      "hidden": true,
+      "inherits": "base",
+      "displayName": "Debug profile",
+      "description": "-O0 -g3, warnings, no LTO (like cargo build)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "profile-release",
+      "hidden": true,
+      "inherits": "base",
+      "displayName": "Release profile",
+      "description": "-O3 -DNDEBUG, LTO, gc-sections, hardening (like cargo build --release)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "profile-sanitize",
+      "hidden": true,
+      "inherits": "profile-debug",
+      "cacheVariables": {
+        "ENABLE_SANITIZERS": "ON"
+      }
+    },
+    {
+      "name": "arch-x86",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "x86"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/x86-linux.cmake"
+    },
+    {
+      "name": "arch-x86-64",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "x86-64"
+      }
+    },
+    {
+      "name": "arch-x86-64-v3",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "x86-64-v3"
+      }
+    },
+    {
+      "name": "arch-x86-64-v4",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "x86-64-v4"
+      }
+    },
+    {
+      "name": "arch-arm",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "arm"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm-linux.cmake"
+    },
+    {
+      "name": "arch-arm64",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "arm64"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/arm64-linux.cmake"
+    },
+    {
+      "name": "arch-riscv",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "riscv"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/riscv64-linux.cmake"
+    },
+    {
+      "name": "arch-e2k",
+      "hidden": true,
+      "cacheVariables": {
+        "ARCHIMEDES_TARGET_ARCH": "e2k"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/e2k-linux.cmake"
+    },
+    {
+      "name": "default",
+      "inherits": "profile-release",
+      "displayName": "Release (auto arch)",
+      "description": "Portable release build for the compiler's own architecture"
+    },
+    {
+      "name": "debug",
+      "inherits": "profile-debug",
+      "displayName": "Debug (auto arch)"
+    },
+    {
+      "name": "sanitize",
+      "inherits": "profile-sanitize",
+      "displayName": "Debug + ASan/UBSan (auto arch)"
+    },
+    {
+      "name": "native-release",
+      "inherits": "profile-release",
+      "displayName": "Release, -march=native",
+      "description": "Fastest binary for THIS machine only (not portable)",
+      "cacheVariables": {
+        "ENABLE_NATIVE_OPT": "ON"
+      }
+    },
+    {
+      "name": "native-debug",
+      "inherits": "profile-debug",
+      "displayName": "Debug, -march=native",
+      "cacheVariables": {
+        "ENABLE_NATIVE_OPT": "ON"
+      }
+    },
+    {
+      "name": "x86-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-x86"
+      ],
+      "displayName": "32-bit x86 (i686, -m32) — debug"
+    },
+    {
+      "name": "x86-release",
+      "inherits": [
+        "profile-release",
+        "arch-x86"
+      ],
+      "displayName": "32-bit x86 (i686, -m32) — release"
+    },
+    {
+      "name": "x86-64-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-x86-64"
+      ],
+      "displayName": "x86-64 baseline (portable) — debug"
+    },
+    {
+      "name": "x86-64-release",
+      "inherits": [
+        "profile-release",
+        "arch-x86-64"
+      ],
+      "displayName": "x86-64 baseline (portable) — release"
+    },
+    {
+      "name": "x86-64-v3-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-x86-64-v3"
+      ],
+      "displayName": "x86-64-v3 (AVX2, BMI1/2, FMA, MOVBE) — debug"
+    },
+    {
+      "name": "x86-64-v3-release",
+      "inherits": [
+        "profile-release",
+        "arch-x86-64-v3"
+      ],
+      "displayName": "x86-64-v3 (AVX2, BMI1/2, FMA, MOVBE) — release"
+    },
+    {
+      "name": "x86-64-v4-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-x86-64-v4"
+      ],
+      "displayName": "x86-64-v4 (AVX-512 F/BW/CD/DQ/VL) — debug"
+    },
+    {
+      "name": "x86-64-v4-release",
+      "inherits": [
+        "profile-release",
+        "arch-x86-64-v4"
+      ],
+      "displayName": "x86-64-v4 (AVX-512 F/BW/CD/DQ/VL) — release"
+    },
+    {
+      "name": "arm-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-arm"
+      ],
+      "displayName": "ARMv7-A hard-float + NEON (armhf) — debug"
+    },
+    {
+      "name": "arm-release",
+      "inherits": [
+        "profile-release",
+        "arch-arm"
+      ],
+      "displayName": "ARMv7-A hard-float + NEON (armhf) — release"
+    },
+    {
+      "name": "arm64-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-arm64"
+      ],
+      "displayName": "AArch64 / ARMv8-A — debug"
+    },
+    {
+      "name": "arm64-release",
+      "inherits": [
+        "profile-release",
+        "arch-arm64"
+      ],
+      "displayName": "AArch64 / ARMv8-A — release"
+    },
+    {
+      "name": "riscv-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-riscv"
+      ],
+      "displayName": "RISC-V 64 (rv64gc, lp64d) — debug"
+    },
+    {
+      "name": "riscv-release",
+      "inherits": [
+        "profile-release",
+        "arch-riscv"
+      ],
+      "displayName": "RISC-V 64 (rv64gc, lp64d) — release"
+    },
+    {
+      "name": "e2k-debug",
+      "inherits": [
+        "profile-debug",
+        "arch-e2k"
+      ],
+      "displayName": "MCST Elbrus (lcc / GNU, ARCHIMEDES_E2K_CPU) — debug"
+    },
+    {
+      "name": "e2k-release",
+      "inherits": [
+        "profile-release",
+        "arch-e2k"
+      ],
+      "displayName": "MCST Elbrus (lcc / GNU, ARCHIMEDES_E2K_CPU) — release"
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "x86-debug",
+      "configurePreset": "x86-debug",
+      "displayName": "32-bit x86 (i686, -m32) — debug",
+      "jobs": 0
+    },
+    {
+      "name": "x86-release",
+      "configurePreset": "x86-release",
+      "displayName": "32-bit x86 (i686, -m32) — release",
+      "jobs": 0
+    },
+    {
+      "name": "x86-64-debug",
+      "configurePreset": "x86-64-debug",
+      "displayName": "x86-64 baseline (portable) — debug",
+      "jobs": 0
+    },
+    {
+      "name": "x86-64-release",
+      "configurePreset": "x86-64-release",
+      "displayName": "x86-64 baseline (portable) — release",
+      "jobs": 0
+    },
+    {
+      "name": "x86-64-v3-debug",
+      "configurePreset": "x86-64-v3-debug",
+      "displayName": "x86-64-v3 (AVX2, BMI1/2, FMA, MOVBE) — debug",
+      "jobs": 0
+    },
+    {
+      "name": "x86-64-v3-release",
+      "configurePreset": "x86-64-v3-release",
+      "displayName": "x86-64-v3 (AVX2, BMI1/2, FMA, MOVBE) — release",
+      "jobs": 0
+    },
+    {
+      "name": "x86-64-v4-debug",
+      "configurePreset": "x86-64-v4-debug",
+      "displayName": "x86-64-v4 (AVX-512 F/BW/CD/DQ/VL) — debug",
+      "jobs": 0
+    },
+    {
+      "name": "x86-64-v4-release",
+      "configurePreset": "x86-64-v4-release",
+      "displayName": "x86-64-v4 (AVX-512 F/BW/CD/DQ/VL) — release",
+      "jobs": 0
+    },
+    {
+      "name": "arm-debug",
+      "configurePreset": "arm-debug",
+      "displayName": "ARMv7-A hard-float + NEON (armhf) — debug",
+      "jobs": 0
+    },
+    {
+      "name": "arm-release",
+      "configurePreset": "arm-release",
+      "displayName": "ARMv7-A hard-float + NEON (armhf) — release",
+      "jobs": 0
+    },
+    {
+      "name": "arm64-debug",
+      "configurePreset": "arm64-debug",
+      "displayName": "AArch64 / ARMv8-A — debug",
+      "jobs": 0
+    },
+    {
+      "name": "arm64-release",
+      "configurePreset": "arm64-release",
+      "displayName": "AArch64 / ARMv8-A — release",
+      "jobs": 0
+    },
+    {
+      "name": "riscv-debug",
+      "configurePreset": "riscv-debug",
+      "displayName": "RISC-V 64 (rv64gc, lp64d) — debug",
+      "jobs": 0
+    },
+    {
+      "name": "riscv-release",
+      "configurePreset": "riscv-release",
+      "displayName": "RISC-V 64 (rv64gc, lp64d) — release",
+      "jobs": 0
+    },
+    {
+      "name": "e2k-debug",
+      "configurePreset": "e2k-debug",
+      "displayName": "MCST Elbrus (lcc / GNU, ARCHIMEDES_E2K_CPU) — debug",
+      "jobs": 0
+    },
+    {
+      "name": "e2k-release",
+      "configurePreset": "e2k-release",
+      "displayName": "MCST Elbrus (lcc / GNU, ARCHIMEDES_E2K_CPU) — release",
+      "jobs": 0
+    },
+    {
+      "name": "default",
+      "configurePreset": "default",
+      "displayName": "Release (auto arch)",
+      "jobs": 0
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "displayName": "Debug (auto arch)",
+      "jobs": 0
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize",
+      "displayName": "Debug + sanitizers",
+      "jobs": 0
+    },
+    {
+      "name": "native-release",
+      "configurePreset": "native-release",
+      "displayName": "Release -march=native",
+      "jobs": 0
+    },
+    {
+      "name": "native-debug",
+      "configurePreset": "native-debug",
+      "displayName": "Debug -march=native",
+      "jobs": 0
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "x86-debug",
+      "configurePreset": "x86-debug",
+      "displayName": "32-bit x86 (i686, -m32) — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "x86-release",
+      "configurePreset": "x86-release",
+      "displayName": "32-bit x86 (i686, -m32) — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "x86-64-debug",
+      "configurePreset": "x86-64-debug",
+      "displayName": "x86-64 baseline (portable) — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "x86-64-release",
+      "configurePreset": "x86-64-release",
+      "displayName": "x86-64 baseline (portable) — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "x86-64-v3-debug",
+      "configurePreset": "x86-64-v3-debug",
+      "displayName": "x86-64-v3 (AVX2, BMI1/2, FMA, MOVBE) — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "x86-64-v3-release",
+      "configurePreset": "x86-64-v3-release",
+      "displayName": "x86-64-v3 (AVX2, BMI1/2, FMA, MOVBE) — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "x86-64-v4-debug",
+      "configurePreset": "x86-64-v4-debug",
+      "displayName": "x86-64-v4 (AVX-512 F/BW/CD/DQ/VL) — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "x86-64-v4-release",
+      "configurePreset": "x86-64-v4-release",
+      "displayName": "x86-64-v4 (AVX-512 F/BW/CD/DQ/VL) — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "arm-debug",
+      "configurePreset": "arm-debug",
+      "displayName": "ARMv7-A hard-float + NEON (armhf) — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "arm-release",
+      "configurePreset": "arm-release",
+      "displayName": "ARMv7-A hard-float + NEON (armhf) — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "arm64-debug",
+      "configurePreset": "arm64-debug",
+      "displayName": "AArch64 / ARMv8-A — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "arm64-release",
+      "configurePreset": "arm64-release",
+      "displayName": "AArch64 / ARMv8-A — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "riscv-debug",
+      "configurePreset": "riscv-debug",
+      "displayName": "RISC-V 64 (rv64gc, lp64d) — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "riscv-release",
+      "configurePreset": "riscv-release",
+      "displayName": "RISC-V 64 (rv64gc, lp64d) — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "e2k-debug",
+      "configurePreset": "e2k-debug",
+      "displayName": "MCST Elbrus (lcc / GNU, ARCHIMEDES_E2K_CPU) — debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "e2k-release",
+      "configurePreset": "e2k-release",
+      "displayName": "MCST Elbrus (lcc / GNU, ARCHIMEDES_E2K_CPU) — release",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "default",
+      "configurePreset": "default",
+      "displayName": "Release (auto arch)",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "displayName": "Debug (auto arch)",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize",
+      "displayName": "Debug + sanitizers",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "native-release",
+      "configurePreset": "native-release",
+      "displayName": "Release -march=native",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    },
+    {
+      "name": "native-debug",
+      "configurePreset": "native-debug",
+      "displayName": "Debug -march=native",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "default"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "timeout": 300
+      }
+    }
+  ]
+}
