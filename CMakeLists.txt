@@ -69,6 +69,7 @@ pkg_check_modules(ADWAITA   REQUIRED IMPORTED_TARGET libadwaita-1>=1.5)
 pkg_check_modules(GLIB      REQUIRED IMPORTED_TARGET glib-2.0>=2.76 gio-2.0>=2.76 gobject-2.0>=2.76)
 pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive>=3.6)
 find_library(M_LIBRARY m)
+include(ZlibNg)                    # optional: archimedes_zlibng, USE_ZLIB_NG
 
 # ---------------------------------------------------------------------------
 # Components
@@ -118,6 +119,7 @@ message(STATUS "  Fast math .......... ${ENABLE_FAST_MATH}")
 message(STATUS "  Sanitizers ......... ${ARCHIMEDES_SANITIZERS_ENABLED}")
 message(STATUS "  Hardening .......... ${ENABLE_HARDENING}")
 message(STATUS "  GTK ................ ${GTK4_VERSION}, libadwaita ${ADWAITA_VERSION}, GLib ${GLIB_glib-2.0_VERSION}, libarchive ${LIBARCHIVE_VERSION}")
+message(STATUS "  zlib-ng ............ ${ARCHIMEDES_ZLIB_NG_STATUS}")
 message(STATUS "  Translations ....... ${_langs}")
 message(STATUS "  Tests .............. ${BUILD_TESTING}")
 message(STATUS "  Install prefix ..... ${CMAKE_INSTALL_PREFIX}")

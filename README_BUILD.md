@@ -51,7 +51,8 @@ behaves like `cargo build --release` for the machine it runs on:
 ```
 scripts/build.sh [--arch auto|x86|x86-64|x86-64-v3|x86-64-v4|arm|arm64|riscv|e2k]
                  [--profile release|debug] [--native] [--sanitizers] [--fast-math]
-                 [--no-lto] [--e2k-cpu elbrus-v5] [--sysroot DIR] [--cc COMPILER]
+                 [--no-lto] [--zlib-ng auto|on|off] [--e2k-cpu elbrus-v5]
+                 [--sysroot DIR] [--cc COMPILER]
                  [--generator Ninja|"Unix Makefiles"] [--jobs N] [--prefix DIR]
                  [--clean] [--configure-only] [--test] [--verbose]
                  [-D VAR=VALUE ...] [-- extra cmake args]
@@ -132,6 +133,40 @@ cumulative: a v4 build also has `ARCH_X86_64_V3`, `ARCH_X86_64`, `ARCH_X86`):
 | Warnings | `-Wall -Wextra` + a small lcc-safe set | same |
 | Sanitizers | — | `ENABLE_SANITIZERS=ON` → ASan + UBSan |
 | Extras | `ENABLE_NATIVE_OPT` (`-march=native`), `ENABLE_FAST_MATH` (default **OFF**) | |
+
+### zlib-ng (`USE_ZLIB_NG`, default `AUTO`)
+
+Archimedes itself never calls zlib, libarchive does — through the classic
+zlib ABI. [zlib-ng](https://github.com/zlib-ng/zlib-ng) built in *compat*
+mode exports that ABI with SIMD inflate (SSE4.2/AVX2/AVX-512, NEON, RVV),
+so linking it **ahead of libarchive** makes the dynamic linker bind
+libarchive's `inflate()` to zlib-ng: +40–60 % on DEFLATE-heavy archives
+(ZIP, tar.gz, deflate 7z) without a single line of C changed.
+
+| `USE_ZLIB_NG` | behaviour |
+|---------------|-----------|
+| `AUTO` (default) | use zlib-ng when found, otherwise the system zlib, status in the summary |
+| `ON` | required — `FATAL_ERROR` when not found |
+| `OFF` | never |
+
+"Found" means a pkg-config module `zlib-ng-compat`, or a `zlib` whose
+`zlib.h` defines `ZLIBNG_VERSION` (Fedora ≥ 40, Arch `zlib-ng-compat`,
+openSUSE — there the system zlib already *is* zlib-ng). The plain
+`zlib-ng.pc` with `zng_*` symbols cannot be interposed and is ignored.
+
+```bash
+scripts/build.sh --zlib-ng on            # fail if zlib-ng is missing
+cmake --preset x86-64-v3-release -DUSE_ZLIB_NG=OFF
+
+# from source, into ~/.local, then build against it:
+cmake -S zlib-ng -B zlib-ng/build -DZLIB_COMPAT=ON -DZLIB_ENABLE_TESTS=OFF \
+      -DCMAKE_INSTALL_PREFIX=$HOME/.local && cmake --build zlib-ng/build --target install
+PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig scripts/build.sh --zlib-ng on
+```
+
+The library is linked with `--no-as-needed` (the app references no zlib
+symbol directly) and an install RPATH is kept when it sits outside the
+system directories.
 
 Other cache options: `ENABLE_WERROR`, `ENABLE_NLS`, `ARCHIMEDES_POST_INSTALL`,
 `ARCHIMEDES_VALIDATE_DESKTOP`, `ARCHIMEDES_VALIDATE_APPSTREAM`,

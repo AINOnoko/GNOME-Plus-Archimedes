@@ -13,8 +13,10 @@ target_include_directories(archimedes_backend PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CMAKE_CURRENT_BINARY_DIR}"
 )
+# archimedes_zlibng must come before libarchive: see cmake/ZlibNg.cmake.
 target_link_libraries(archimedes_backend PUBLIC
   PkgConfig::GLIB
+  archimedes_zlibng
   PkgConfig::LIBARCHIVE
   project_arch_options
   project_opt_options
@@ -40,6 +42,7 @@ target_link_libraries(archimedes PRIVATE
   PkgConfig::GTK4
   PkgConfig::ADWAITA
   PkgConfig::GLIB
+  archimedes_zlibng
   PkgConfig::LIBARCHIVE
   project_arch_options
   project_opt_options

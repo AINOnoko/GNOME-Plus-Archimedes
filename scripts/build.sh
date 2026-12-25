@@ -43,6 +43,8 @@ ${C_BOLD}Target selection${C_RESET}
   --sanitizers         ASan + UBSan (ENABLE_SANITIZERS=ON), meant for --profile debug
   --fast-math          ENABLE_FAST_MATH=ON (release only)
   --no-lto             ENABLE_LTO=OFF
+  --zlib-ng <mode>     auto (default) | on | off — link zlib-ng (compat ABI)
+                       ahead of libarchive for SIMD inflate (USE_ZLIB_NG)
   --e2k-cpu <gen>      Elbrus generation, e.g. elbrus-v5 (default elbrus-v6)
   --sysroot <dir>      Target root file system for cross builds (also \$SYSROOT)
   --cc <compiler>      C compiler to use (also \$CC)
@@ -82,6 +84,7 @@ NATIVE=0
 SANITIZERS=0
 FAST_MATH=0
 LTO=1
+ZLIB_NG=""
 RUN_TESTS=0
 CLEAN=0
 CONFIGURE_ONLY=0
@@ -106,6 +109,8 @@ while [[ $# -gt 0 ]]; do
     --sanitizers|--sanitize) SANITIZERS=1; shift ;;
     --fast-math)     FAST_MATH=1; shift ;;
     --no-lto)        LTO=0; shift ;;
+    --zlib-ng)       ZLIB_NG="${2:?--zlib-ng needs auto|on|off}"; shift 2 ;;
+    --zlib-ng=*)     ZLIB_NG="${1#*=}"; shift ;;
     --e2k-cpu)       E2K_CPU="${2:?--e2k-cpu needs a value}"; shift 2 ;;
     --e2k-cpu=*)     E2K_CPU="${1#*=}"; shift ;;
     --sysroot)       SYSROOT_ARG="${2:?--sysroot needs a value}"; shift 2 ;;
@@ -132,6 +137,11 @@ while [[ $# -gt 0 ]]; do
     *)               die "unknown option '$1' (see --help)" ;;
   esac
 done
+
+case "${ZLIB_NG,,}" in
+  ""|auto|on|off) ZLIB_NG="${ZLIB_NG^^}" ;;
+  *) die "--zlib-ng must be auto, on or off (got '$ZLIB_NG')" ;;
+esac
 
 case "$PROFILE" in
   release|debug) ;;
@@ -297,6 +307,7 @@ CMAKE_ARGS=(--preset "$PRESET" -G "$GENERATOR" -B "$BUILD_DIR")
 [[ $SANITIZERS -eq 1 ]] && CMAKE_ARGS+=(-DENABLE_SANITIZERS=ON)
 [[ $FAST_MATH -eq 1 ]]  && CMAKE_ARGS+=(-DENABLE_FAST_MATH=ON)
 [[ $LTO -eq 0 ]]        && CMAKE_ARGS+=(-DENABLE_LTO=OFF)
+[[ -n "$ZLIB_NG" ]]     && CMAKE_ARGS+=("-DUSE_ZLIB_NG=${ZLIB_NG}")
 [[ -n "$E2K_CPU" ]]     && CMAKE_ARGS+=("-DARCHIMEDES_E2K_CPU=${E2K_CPU}")
 [[ $VERBOSE -eq 1 ]]    && CMAKE_ARGS+=(-DCMAKE_VERBOSE_MAKEFILE=ON)
 CMAKE_ARGS+=(${EXTRA_DEFS[@]+"${EXTRA_DEFS[@]}"} ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"})
@@ -314,6 +325,7 @@ cache_get() { sed -n -E "s/^$1(:[A-Z]+)?=(.*)$/\2/p" "$BUILD_DIR/CMakeCache.txt"
 LTO_STATE="$(cache_get ARCHIMEDES_LTO_ENABLED)"; LTO_STATE="${LTO_STATE:-OFF}"
 SAN_STATE="$(cache_get ARCHIMEDES_SANITIZERS_ENABLED)"; SAN_STATE="${SAN_STATE:-OFF}"
 NATIVE_STATE="$(cache_get ARCHIMEDES_NATIVE_ENABLED)"; NATIVE_STATE="${NATIVE_STATE:-OFF}"
+ZLIB_NG_STATE="$(cache_get ARCHIMEDES_ZLIB_NG_STATUS)"; ZLIB_NG_STATE="${ZLIB_NG_STATE:-unknown}"
 ARCH_FLAGS="$(cache_get ARCHIMEDES_ARCH_FLAGS | tr ';' ' ')"
 CC_PATH="$(cache_get CMAKE_C_COMPILER)"
 INSTALL_PREFIX="$(cache_get CMAKE_INSTALL_PREFIX)"
@@ -339,6 +351,7 @@ printf '  %-18s %s\n' "Profile:"      "$PROFILE"
 printf '  %-18s %s\n' "LTO:"          "$LTO_STATE"
 printf '  %-18s %s\n' "Native tuning:" "$NATIVE_STATE"
 printf '  %-18s %s\n' "Sanitizers:"   "$SAN_STATE"
+printf '  %-18s %s\n' "zlib-ng:"      "$ZLIB_NG_STATE"
 printf '  %-18s %s\n' "Cross build:"  "$([[ $IS_CROSS -eq 1 ]] && echo "yes (SYSROOT=${SYSROOT_ARG:-<none>})" || echo no)"
 printf '  %-18s %s\n' "Generator:"    "$GENERATOR"
 printf '  %-18s %s\n' "Jobs:"         "$JOBS"
