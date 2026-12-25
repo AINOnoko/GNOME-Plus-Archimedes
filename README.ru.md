@@ -5,6 +5,7 @@
 [![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](COPYING)
 [![GTK](https://img.shields.io/badge/GTK-4.12%2B-lightgrey.svg)](#сборка)
 [![libadwaita](https://img.shields.io/badge/libadwaita-1.5%2B-lightgrey.svg)](#сборка)
+[![Build](https://img.shields.io/badge/build-Meson%20%7C%20CMake%20%E2%89%A5%203.21-brightgreen.svg)](README_BUILD.md)
 
 Архиватор из пакета программ **GNOME-PLUS** на **GTK 4** и **libadwaita**,
 написанный на C с бэкендом на **libarchive**. Идентификатор приложения —
@@ -63,34 +64,62 @@
 ### Зависимости
 
 Требуются: GTK ≥ 4.12, libadwaita ≥ 1.5, GLib ≥ 2.76, libarchive ≥ 3.6,
-а также Meson, Ninja и gettext.
+а также Ninja, gettext и Meson либо CMake ≥ 3.21 (поддерживаются обе
+системы сборки, результат одинаковый).
 
 **Debian / Ubuntu**
 
 ```sh
-sudo apt install meson ninja-build gettext \
+sudo apt install meson cmake ninja-build gettext \
     libgtk-4-dev libadwaita-1-dev libarchive-dev libglib2.0-dev
 ```
 
 **Fedora**
 
 ```sh
-sudo dnf install meson ninja-build gettext \
+sudo dnf install meson cmake ninja-build gettext \
     gtk4-devel libadwaita-devel libarchive-devel glib2-devel
 ```
 
 **Arch Linux**
 
 ```sh
-sudo pacman -S meson ninja gettext gtk4 libadwaita libarchive glib2
+sudo pacman -S meson cmake ninja gettext gtk4 libadwaita libarchive glib2
 ```
 
-### Команды сборки
+### Быстрая сборка через CMake (рекомендуется)
+
+CMake-сборка сама выбирает пресет под вашу машину (на x86-64 уровень
+инструкций `x86-64-v3`/`x86-64-v4` определяется по процессору), собирает
+release-профиль с LTO и печатает сводку конфигурации:
 
 ```sh
 git clone --depth 1 --branch main --no-tags https://github.com/AINOnoko/GNOME-Plus-Archimedes.git
 cd GNOME-Plus-Archimedes
 
+scripts/build.sh --test              # build/<arch>-release/ + ctest
+scripts/install.sh                   # установка в ~/.local (без sudo)
+sudo scripts/install.sh --system     # … или в /usr/local
+```
+
+Полезные варианты: `scripts/build.sh --profile debug --sanitizers --test`,
+`scripts/build.sh --arch x86-64` (переносимый бинарник), `scripts/build.sh --native`,
+`scripts/install.sh --uninstall`. Обычные пресеты CMake тоже работают:
+
+```sh
+cmake --preset x86-64-release && cmake --build --preset x86-64-release
+ctest --preset x86-64-release
+cmake --install build/x86-64-release --prefix ~/.local
+```
+
+Пресеты есть для x86 (32 бит), x86-64, x86-64-v3, x86-64-v4, ARMv7,
+AArch64, RISC-V 64 и «Эльбруса» (e2k, lcc/GNU), для кросс-сборки
+предусмотрены toolchain-файлы. Все опции, профили и примеры
+кросс-компиляции — в [README_BUILD.md](README_BUILD.md).
+
+### Сборка через Meson
+
+```sh
 meson setup build
 meson compile -C build
 meson test -C build        # headless-тест бэкенда (roundtrip)
@@ -123,7 +152,12 @@ data/       схема GSettings, .desktop, метаинформация, ико
 po/         переводы gettext: ar, es, fr, ru, zh_CN
 tests/      headless-тест roundtrip бэкенда
 docs/       скриншоты для README
+cmake/      модули CMake (флаги архитектур, профили оптимизации, GNOME-хелперы, toolchain-файлы)
+scripts/    build.sh / install.sh — сборка и установка через CMake одной командой
 ```
+
+Точки входа сборки: `meson.build` (Meson) и `CMakeLists.txt` +
+`CMakePresets.json` (CMake, см. [README_BUILD.md](README_BUILD.md)).
 
 ## Лицензия
 

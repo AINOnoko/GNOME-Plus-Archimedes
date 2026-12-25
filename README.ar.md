@@ -5,6 +5,7 @@
 [![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](COPYING)
 [![GTK](https://img.shields.io/badge/GTK-4.12%2B-lightgrey.svg)](#البناء)
 [![libadwaita](https://img.shields.io/badge/libadwaita-1.5%2B-lightgrey.svg)](#البناء)
+[![Build](https://img.shields.io/badge/build-Meson%20%7C%20CMake%20%E2%89%A5%203.21-brightgreen.svg)](README_BUILD.md)
 
 Archimedes أداة أرشفة من حزمة برامج **GNOME-PLUS**، مكتوبة بلغة C مع
 واجهة **GTK 4** / **libadwaita** ومحرك **libarchive**.
@@ -63,34 +64,62 @@ Debian sid (GTK 4.24، libadwaita 1.10).
 ### المتطلبات
 
 يلزم: GTK ≥ 4.12 وlibadwaita ≥ 1.5 وGLib ≥ 2.76 وlibarchive ≥ 3.6،
-بالإضافة إلى Meson وNinja وgettext.
+بالإضافة إلى Ninja وgettext وإما Meson أو CMake ≥ 3.21 (كلا نظامي البناء
+مدعومان ويعطيان النتيجة نفسها).
 
 **Debian / Ubuntu**
 
 ```sh
-sudo apt install meson ninja-build gettext \
+sudo apt install meson cmake ninja-build gettext \
     libgtk-4-dev libadwaita-1-dev libarchive-dev libglib2.0-dev
 ```
 
 **Fedora**
 
 ```sh
-sudo dnf install meson ninja-build gettext \
+sudo dnf install meson cmake ninja-build gettext \
     gtk4-devel libadwaita-devel libarchive-devel glib2-devel
 ```
 
 **Arch Linux**
 
 ```sh
-sudo pacman -S meson ninja gettext gtk4 libadwaita libarchive glib2
+sudo pacman -S meson cmake ninja gettext gtk4 libadwaita libarchive glib2
 ```
 
-### أوامر البناء
+### بناء سريع باستخدام CMake (موصى به)
+
+يختار بناء CMake الإعداد المسبق المناسب لجهازك تلقائيًا (على x86-64 يُكتشف
+مستوى التعليمات `x86-64-v3`/`x86-64-v4` من المعالج)، ويبني بوضع release مع
+LTO، ويعرض ملخصًا للإعدادات:
 
 ```sh
 git clone --depth 1 --branch main --no-tags https://github.com/AINOnoko/GNOME-Plus-Archimedes.git
 cd GNOME-Plus-Archimedes
 
+scripts/build.sh --test              # build/<arch>-release/ + ctest
+scripts/install.sh                   # التثبيت في ~/.local (بدون sudo)
+sudo scripts/install.sh --system     # … أو في /usr/local
+```
+
+خيارات مفيدة: `scripts/build.sh --profile debug --sanitizers --test`،
+`scripts/build.sh --arch x86-64` (ملف تنفيذي محمول)، `scripts/build.sh --native`،
+`scripts/install.sh --uninstall`. تعمل إعدادات CMake المسبقة مباشرة أيضًا:
+
+```sh
+cmake --preset x86-64-release && cmake --build --preset x86-64-release
+ctest --preset x86-64-release
+cmake --install build/x86-64-release --prefix ~/.local
+```
+
+تتوفر إعدادات مسبقة لـ x86 (32 بت) وx86-64 وx86-64-v3 وx86-64-v4 وARMv7
+وAArch64 وRISC-V 64 وElbrus (e2k، lcc/GNU)، مع ملفات toolchain للبناء
+المتقاطع. جميع الخيارات والملفات التعريفية والأمثلة في
+[README_BUILD.md](README_BUILD.md).
+
+### البناء باستخدام Meson
+
+```sh
 meson setup build
 meson compile -C build
 meson test -C build        # اختبار محرك libarchive دون واجهة
@@ -123,7 +152,12 @@ data/       مخطط GSettings و.desktop والبيانات الوصفية وا
 po/         ترجمات gettext: ar وes وfr وru وzh_CN
 tests/      اختبار محرك libarchive دون واجهة
 docs/       لقطات شاشة لـ README
+cmake/      وحدات CMake (رايات المعماريات، ملفات تعريف التحسين، مساعدات GNOME، ملفات toolchain)
+scripts/    build.sh / install.sh — البناء والتثبيت عبر CMake بأمر واحد
 ```
+
+نقاط دخول البناء: `meson.build` (Meson) و`CMakeLists.txt` +
+`CMakePresets.json` (CMake، انظر [README_BUILD.md](README_BUILD.md)).
 
 ## الترخيص
 

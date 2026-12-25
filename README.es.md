@@ -5,6 +5,7 @@
 [![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](COPYING)
 [![GTK](https://img.shields.io/badge/GTK-4.12%2B-lightgrey.svg)](#compilación)
 [![libadwaita](https://img.shields.io/badge/libadwaita-1.5%2B-lightgrey.svg)](#compilación)
+[![Build](https://img.shields.io/badge/build-Meson%20%7C%20CMake%20%E2%89%A5%203.21-brightgreen.svg)](README_BUILD.md)
 
 Archimedes es un archivador de la suite de programas **GNOME-PLUS**,
 escrito en C con una interfaz **GTK 4** / **libadwaita** y un motor
@@ -71,34 +72,63 @@ Debian sid (GTK 4.24, libadwaita 1.10).
 ### Dependencias
 
 Requisitos: GTK ≥ 4.12, libadwaita ≥ 1.5, GLib ≥ 2.76, libarchive ≥ 3.6,
-más Meson, Ninja y gettext.
+más Ninja, gettext y Meson o CMake ≥ 3.21 (ambos sistemas de compilación
+están soportados y producen el mismo resultado).
 
 **Debian / Ubuntu**
 
 ```sh
-sudo apt install meson ninja-build gettext \
+sudo apt install meson cmake ninja-build gettext \
     libgtk-4-dev libadwaita-1-dev libarchive-dev libglib2.0-dev
 ```
 
 **Fedora**
 
 ```sh
-sudo dnf install meson ninja-build gettext \
+sudo dnf install meson cmake ninja-build gettext \
     gtk4-devel libadwaita-devel libarchive-devel glib2-devel
 ```
 
 **Arch Linux**
 
 ```sh
-sudo pacman -S meson ninja gettext gtk4 libadwaita libarchive glib2
+sudo pacman -S meson cmake ninja gettext gtk4 libadwaita libarchive glib2
 ```
 
-### Comandos de compilación
+### Compilación rápida con CMake (recomendado)
+
+La compilación con CMake elige el preset adecuado para su máquina (en
+x86-64 detecta el nivel de instrucciones `x86-64-v3`/`x86-64-v4` a partir
+de la CPU), compila en modo release con LTO y muestra un resumen de la
+configuración:
 
 ```sh
 git clone --depth 1 --branch main --no-tags https://github.com/AINOnoko/GNOME-Plus-Archimedes.git
 cd GNOME-Plus-Archimedes
 
+scripts/build.sh --test              # build/<arch>-release/ + ctest
+scripts/install.sh                   # instalar en ~/.local (sin sudo)
+sudo scripts/install.sh --system     # … o en /usr/local
+```
+
+Variantes útiles: `scripts/build.sh --profile debug --sanitizers --test`,
+`scripts/build.sh --arch x86-64` (binario portable), `scripts/build.sh --native`,
+`scripts/install.sh --uninstall`. Los presets de CMake también funcionan directamente:
+
+```sh
+cmake --preset x86-64-release && cmake --build --preset x86-64-release
+ctest --preset x86-64-release
+cmake --install build/x86-64-release --prefix ~/.local
+```
+
+Hay presets para x86 (32 bits), x86-64, x86-64-v3, x86-64-v4, ARMv7,
+AArch64, RISC-V 64 y Elbrus (e2k, lcc/GNU), con archivos de toolchain para
+compilación cruzada. Todas las opciones, perfiles y ejemplos están en
+[README_BUILD.md](README_BUILD.md).
+
+### Compilación con Meson
+
+```sh
 meson setup build
 meson compile -C build
 meson test -C build        # prueba headless roundtrip del motor
@@ -131,7 +161,12 @@ data/       esquema GSettings, .desktop, metainformación, iconos
 po/         traducciones gettext: ar, es, fr, ru, zh_CN
 tests/      prueba headless roundtrip del motor
 docs/       capturas de pantalla para el README
+cmake/      módulos de CMake (flags de arquitectura, perfiles de optimización, helpers GNOME, toolchains)
+scripts/    build.sh / install.sh — compilación e instalación con CMake en un solo comando
 ```
+
+Puntos de entrada de la compilación: `meson.build` (Meson) y `CMakeLists.txt` +
+`CMakePresets.json` (CMake, véase [README_BUILD.md](README_BUILD.md)).
 
 ## Licencia
 

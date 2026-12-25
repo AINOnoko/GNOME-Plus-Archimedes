@@ -5,6 +5,7 @@
 [![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](COPYING)
 [![GTK](https://img.shields.io/badge/GTK-4.12%2B-lightgrey.svg)](#构建)
 [![libadwaita](https://img.shields.io/badge/libadwaita-1.5%2B-lightgrey.svg)](#构建)
+[![Build](https://img.shields.io/badge/build-Meson%20%7C%20CMake%20%E2%89%A5%203.21-brightgreen.svg)](README_BUILD.md)
 
 Archimedes 是 **GNOME-PLUS** 软件套件中的归档管理器，用 C 编写，
 界面基于 **GTK 4** / **libadwaita**，后端使用 **libarchive**。
@@ -52,34 +53,60 @@ Archimedes 是 **GNOME-PLUS** 软件套件中的归档管理器，用 C 编写�
 ### 依赖
 
 要求：GTK ≥ 4.12、libadwaita ≥ 1.5、GLib ≥ 2.76、libarchive ≥ 3.6，
-以及 Meson、Ninja 和 gettext。
+以及 Ninja、gettext，再加上 Meson 或 CMake ≥ 3.21（两种构建系统均受支持，
+结果相同）。
 
 **Debian / Ubuntu**
 
 ```sh
-sudo apt install meson ninja-build gettext \
+sudo apt install meson cmake ninja-build gettext \
     libgtk-4-dev libadwaita-1-dev libarchive-dev libglib2.0-dev
 ```
 
 **Fedora**
 
 ```sh
-sudo dnf install meson ninja-build gettext \
+sudo dnf install meson cmake ninja-build gettext \
     gtk4-devel libadwaita-devel libarchive-devel glib2-devel
 ```
 
 **Arch Linux**
 
 ```sh
-sudo pacman -S meson ninja gettext gtk4 libadwaita libarchive glib2
+sudo pacman -S meson cmake ninja gettext gtk4 libadwaita libarchive glib2
 ```
 
-### 构建命令
+### 使用 CMake 快速构建（推荐）
+
+CMake 构建会自动为本机选择合适的预设（在 x86-64 上根据 CPU 检测
+`x86-64-v3`/`x86-64-v4` 指令级别），以 release 模式启用 LTO 构建，并打印配置摘要：
 
 ```sh
 git clone --depth 1 --branch main --no-tags https://github.com/AINOnoko/GNOME-Plus-Archimedes.git
 cd GNOME-Plus-Archimedes
 
+scripts/build.sh --test              # build/<arch>-release/ + ctest
+scripts/install.sh                   # 安装到 ~/.local（无需 sudo）
+sudo scripts/install.sh --system     # … 或安装到 /usr/local
+```
+
+常用变体：`scripts/build.sh --profile debug --sanitizers --test`、
+`scripts/build.sh --arch x86-64`（可移植二进制）、`scripts/build.sh --native`、
+`scripts/install.sh --uninstall`。也可以直接使用 CMake 预设：
+
+```sh
+cmake --preset x86-64-release && cmake --build --preset x86-64-release
+ctest --preset x86-64-release
+cmake --install build/x86-64-release --prefix ~/.local
+```
+
+提供 x86（32 位）、x86-64、x86-64-v3、x86-64-v4、ARMv7、AArch64、RISC-V 64
+和 Elbrus（e2k，lcc/GNU）的预设，并附带交叉编译用的 toolchain 文件。
+全部选项、配置文件和示例见 [README_BUILD.md](README_BUILD.md)。
+
+### 使用 Meson 构建
+
+```sh
 meson setup build
 meson compile -C build
 meson test -C build        # 后端往返无头测试
@@ -112,7 +139,12 @@ data/       GSettings 模式、.desktop、元信息、图标
 po/         gettext 翻译：ar、es、fr、ru、zh_CN
 tests/      后端往返无头测试
 docs/       README 截图
+cmake/      CMake 模块（架构标志、优化配置、GNOME 辅助函数、toolchain 文件）
+scripts/    build.sh / install.sh —— 一条命令完成 CMake 构建与安装
 ```
+
+构建入口：`meson.build`（Meson）以及 `CMakeLists.txt` +
+`CMakePresets.json`（CMake，见 [README_BUILD.md](README_BUILD.md)）。
 
 ## 许可证
 
