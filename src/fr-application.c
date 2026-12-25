@@ -254,6 +254,18 @@ fr_application_init (FrApplication *self)
   g_application_add_main_option (G_APPLICATION (self),
                                  "new", 'n', 0, G_OPTION_ARG_NONE,
                                  _("Create a new archive"), NULL);
+  /* The three headless modes are intercepted in main() before this
+   * object exists; they are registered here only so that --help
+   * lists them. */
+  g_application_add_main_option (G_APPLICATION (self),
+                                 "self-test", 0, 0, G_OPTION_ARG_NONE,
+                                 _("Run the backend self-test and exit (no display needed)"), NULL);
+  g_application_add_main_option (G_APPLICATION (self),
+                                 "benchmark", 0, 0, G_OPTION_ARG_NONE,
+                                 _("Run the performance benchmark and exit (no display needed)"), NULL);
+  g_application_add_main_option (G_APPLICATION (self),
+                                 "benchmark-json", 0, 0, G_OPTION_ARG_NONE,
+                                 _("Like --benchmark, but print the report as JSON"), NULL);
   setup_accelerators (GTK_APPLICATION (self));
 }
 
