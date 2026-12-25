@@ -9,6 +9,7 @@ add_library(archimedes_backend OBJECT
   fr-archive.c
   fr-archive-file.c
   fr-xz-reader.c
+  fr-zip-edit.c
 )
 if(ARCHIMEDES_LZMA_MT_ENABLED)
   target_compile_definitions(archimedes_backend PRIVATE HAVE_LZMA_MT=1)
@@ -25,6 +26,7 @@ target_link_libraries(archimedes_backend PUBLIC
   PkgConfig::GLIB
   archimedes_zlibng
   PkgConfig::LIBARCHIVE
+  PkgConfig::ZLIB
   project_arch_options
   project_opt_options
 )

@@ -12,6 +12,7 @@ sources = files(
   'fr-archive.c',
   'fr-archive-file.c',
   'fr-xz-reader.c',
+  'fr-zip-edit.c',
   'fr-dialogs.c',
 )
 
@@ -34,6 +35,7 @@ executable('archimedes',
     gio_dep,
     gobject_dep,
     libarchive_dep,
+    zlib_dep,
     lzma_dep,
     math_dep,
   ],

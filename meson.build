@@ -37,6 +37,7 @@ glib_dep = dependency('glib-2.0', version : '>= 2.76')
 gio_dep = dependency('gio-2.0', version : '>= 2.76')
 gobject_dep = dependency('gobject-2.0', version : '>= 2.76')
 libarchive_dep = dependency('libarchive', version : '>= 3.6')
+zlib_dep = dependency('zlib', version : '>= 1.2.11')
 
 # liblzma's threaded .xz decoder is only used from 5.8.1 on
 # (CVE-2025-31115 in earlier versions); otherwise xz stays

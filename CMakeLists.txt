@@ -71,6 +71,10 @@ pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive>=3.6)
 find_library(M_LIBRARY m)
 include(ZlibNg)                    # optional: archimedes_zlibng, USE_ZLIB_NG
 
+# zlib is used directly by the ZIP editor (deflate, crc32). With zlib-ng
+# in compat mode the same header and library serve both.
+pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib>=1.2.11)
+
 # liblzma's threaded decoder (lzma_stream_decoder_mt) is used for
 # .tar.xz only from 5.8.1 on: earlier versions are affected by
 # CVE-2025-31115 in exactly that code path. Older or missing liblzma

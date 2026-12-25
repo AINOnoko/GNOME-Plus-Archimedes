@@ -7,6 +7,7 @@
 #include "fr-config.h"
 #include "fr-archive.h"
 #include "fr-xz-reader.h"
+#include "fr-zip-edit.h"
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -1312,7 +1313,9 @@ fr_archive_load_finish (FrArchive    *self,
 
   fr_archive_refresh_totals (self);
 
-  load_result->files = NULL;
+  /* The store took its own references: drop the loader's list and its
+   * references (clearing `files` here used to leak one reference per
+   * entry on every load). */
   load_result_free (load_result);
   return TRUE;
 }
@@ -3792,13 +3795,26 @@ local_file_total_size (GFile *file)
   return size;
 }
 
+/* Where added files go: the libarchive writer of the full rewrite,
+ * or the ZIP editor that appends them in place. The directory walk
+ * is the same for both. */
+typedef struct _AddSink AddSink;
+struct _AddSink
+{
+  gboolean (*add_dir)     (AddSink *sink, const gchar *archive_path, GFileInfo *info, GError **error);
+  gboolean (*add_symlink) (AddSink *sink, const gchar *archive_path, const gchar *target, GFileInfo *info, GError **error);
+  gboolean (*begin_file)  (AddSink *sink, const gchar *archive_path, GFile *file, GFileInfo *info, GError **error);
+  gboolean (*write)       (AddSink *sink, const void *buffer, gsize len, GError **error);
+  gboolean (*end_file)    (AddSink *sink, GError **error);
+};
+
 static gboolean
-add_local_file_recursive (struct archive *wa,
-                          GFile          *file,
-                          const gchar    *archive_path,
+add_local_file_recursive (AddSink         *sink,
+                          GFile           *file,
+                          const gchar     *archive_path,
                           RewriteTaskData *data,
-                          guint64        *done_bytes,
-                          GError        **error);
+                          guint64         *done_bytes,
+                          GError         **error);
 
 /* Local file names are UTF-8 on every sane system, in which case
  * the entry is flagged as such (ZIP: EFS bit) so other tools do
@@ -3812,20 +3828,68 @@ set_entry_pathname (struct archive_entry *entry, const gchar *path)
     archive_entry_set_pathname (entry, path);
 }
 
-static gboolean
-write_local_regular_file (struct archive  *wa,
-                          GFile           *file,
-                          GFileInfo       *info,
-                          const gchar     *archive_path,
-                          RewriteTaskData *data,
-                          guint64         *done_bytes,
-                          GError          **error)
+/* --- libarchive sink ---------------------------------------------- */
+
+typedef struct
 {
+  AddSink         base;
+  struct archive *wa;
+} LibarchiveSink;
+
+static gboolean
+la_sink_add_dir (AddSink *sink, const gchar *archive_path, GFileInfo *info, GError **error)
+{
+  struct archive *wa = ((LibarchiveSink *) sink)->wa;
   struct archive_entry *entry = archive_entry_new ();
-  GInputStream *input;
-  char buffer[64 * 1024];
+  gchar *dir_path = g_strconcat (archive_path, "/", NULL);
+  gboolean ok = TRUE;
+
+  set_entry_pathname (entry, dir_path);
+  archive_entry_set_filetype (entry, AE_IFDIR);
+  archive_entry_set_perm (entry, 0755);
+  archive_entry_set_mtime (entry,
+                           (time_t) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
+                           0);
+  if (archive_write_header (wa, entry) != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, wa, _("Could not write the archive"));
+      ok = FALSE;
+    }
+  archive_entry_free (entry);
+  g_free (dir_path);
+  return ok;
+}
+
+static gboolean
+la_sink_add_symlink (AddSink *sink, const gchar *archive_path, const gchar *target, GFileInfo *info, GError **error)
+{
+  struct archive *wa = ((LibarchiveSink *) sink)->wa;
+  struct archive_entry *entry = archive_entry_new ();
+  gboolean ok = TRUE;
+
+  (void) info;
+  set_entry_pathname (entry, archive_path);
+  archive_entry_set_filetype (entry, AE_IFLNK);
+  archive_entry_set_perm (entry, 0777);
+  if (target != NULL)
+    archive_entry_set_symlink (entry, target);
+  if (archive_write_header (wa, entry) != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, wa, _("Could not write the archive"));
+      ok = FALSE;
+    }
+  archive_entry_free (entry);
+  return ok;
+}
+
+static gboolean
+la_sink_begin_file (AddSink *sink, const gchar *archive_path, GFile *file, GFileInfo *info, GError **error)
+{
+  struct archive *wa = ((LibarchiveSink *) sink)->wa;
+  struct archive_entry *entry = archive_entry_new ();
   int r;
 
+  (void) file;
   set_entry_pathname (entry, archive_path);
   archive_entry_set_size (entry, (la_int64_t) g_file_info_get_size (info));
   archive_entry_set_filetype (entry, AE_IFREG);
@@ -3834,7 +3898,6 @@ write_local_regular_file (struct archive  *wa,
   archive_entry_set_mtime (entry,
                            (time_t) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
                            0);
-
   r = archive_write_header (wa, entry);
   archive_entry_free (entry);
   if (r != ARCHIVE_OK)
@@ -3842,6 +3905,102 @@ write_local_regular_file (struct archive  *wa,
       set_libarchive_error (error, wa, _("Could not write the archive"));
       return FALSE;
     }
+  return TRUE;
+}
+
+static gboolean
+la_sink_write (AddSink *sink, const void *buffer, gsize len, GError **error)
+{
+  struct archive *wa = ((LibarchiveSink *) sink)->wa;
+
+  if (archive_write_data (wa, buffer, len) != (la_ssize_t) len)
+    {
+      set_libarchive_error (error, wa, _("Could not write the archive"));
+      return FALSE;
+    }
+  return TRUE;
+}
+
+static gboolean
+la_sink_end_file (AddSink *sink, GError **error)
+{
+  (void) sink;
+  (void) error;
+  return TRUE;
+}
+
+static const AddSink libarchive_sink_vtable = {
+  la_sink_add_dir, la_sink_add_symlink, la_sink_begin_file, la_sink_write, la_sink_end_file
+};
+
+/* --- ZIP editor sink ----------------------------------------------- */
+
+typedef struct
+{
+  AddSink      base;
+  FrZipEditor *editor;
+} ZipSink;
+
+static gboolean
+zip_sink_add_dir (AddSink *sink, const gchar *archive_path, GFileInfo *info, GError **error)
+{
+  return fr_zip_editor_add_dir (((ZipSink *) sink)->editor, archive_path,
+                                g_file_info_get_attribute_uint32 (info, G_FILE_ATTRIBUTE_UNIX_MODE),
+                                (gint64) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
+                                error);
+}
+
+static gboolean
+zip_sink_add_symlink (AddSink *sink, const gchar *archive_path, const gchar *target, GFileInfo *info, GError **error)
+{
+  return fr_zip_editor_add_symlink (((ZipSink *) sink)->editor, archive_path,
+                                    target != NULL ? target : "",
+                                    (gint64) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
+                                    error);
+}
+
+static gboolean
+zip_sink_begin_file (AddSink *sink, const gchar *archive_path, GFile *file, GFileInfo *info, GError **error)
+{
+  return fr_zip_editor_begin_file (((ZipSink *) sink)->editor, archive_path, file,
+                                   (guint64) g_file_info_get_size (info),
+                                   g_file_info_get_attribute_uint32 (info, G_FILE_ATTRIBUTE_UNIX_MODE),
+                                   (gint64) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
+                                   error);
+}
+
+static gboolean
+zip_sink_write (AddSink *sink, const void *buffer, gsize len, GError **error)
+{
+  return fr_zip_editor_write (((ZipSink *) sink)->editor, buffer, len, error);
+}
+
+static gboolean
+zip_sink_end_file (AddSink *sink, GError **error)
+{
+  return fr_zip_editor_end_file (((ZipSink *) sink)->editor, error);
+}
+
+static const AddSink zip_sink_vtable = {
+  zip_sink_add_dir, zip_sink_add_symlink, zip_sink_begin_file, zip_sink_write, zip_sink_end_file
+};
+
+/* --- the walk ------------------------------------------------------ */
+
+static gboolean
+write_local_regular_file (AddSink         *sink,
+                          GFile           *file,
+                          GFileInfo       *info,
+                          const gchar     *archive_path,
+                          RewriteTaskData *data,
+                          guint64         *done_bytes,
+                          GError          **error)
+{
+  GInputStream *input;
+  char buffer[64 * 1024];
+
+  if (!sink->begin_file (sink, archive_path, file, info, error))
+    return FALSE;
 
   input = G_INPUT_STREAM (g_file_read (file, NULL, error));
   if (input == NULL)
@@ -3859,9 +4018,8 @@ write_local_regular_file (struct archive  *wa,
         }
       if (n == 0)
         break;
-      if (archive_write_data (wa, buffer, (size_t) n) != n)
+      if (!sink->write (sink, buffer, (gsize) n, error))
         {
-          set_libarchive_error (error, wa, _("Could not write the archive"));
           g_object_unref (input);
           return FALSE;
         }
@@ -3876,11 +4034,11 @@ write_local_regular_file (struct archive  *wa,
     }
 
   g_object_unref (input);
-  return TRUE;
+  return sink->end_file (sink, error);
 }
 
 static gboolean
-add_local_file_recursive (struct archive   *wa,
+add_local_file_recursive (AddSink          *sink,
                           GFile            *file,
                           const gchar      *archive_path,
                           RewriteTaskData  *data,
@@ -3925,51 +4083,24 @@ add_local_file_recursive (struct archive   *wa,
   if (g_file_info_get_is_symlink (info) ||
       type == G_FILE_TYPE_SYMBOLIC_LINK)
     {
-      struct archive_entry *entry = archive_entry_new ();
-      const gchar *target =
-        g_file_info_get_symlink_target (info);
-
-      set_entry_pathname (entry, archive_path);
-      archive_entry_set_filetype (entry, AE_IFLNK);
-      archive_entry_set_perm (entry, 0777);
-      if (target != NULL)
-        archive_entry_set_symlink (entry, target);
-
-      if (archive_write_header (wa, entry) != ARCHIVE_OK)
-        {
-          set_libarchive_error (error, wa, _("Could not write the archive"));
-          ok = FALSE;
-        }
-      archive_entry_free (entry);
+      ok = sink->add_symlink (sink, archive_path,
+                              g_file_info_get_symlink_target (info), info, error);
     }
   else if (type == G_FILE_TYPE_DIRECTORY)
     {
-      struct archive_entry *entry = archive_entry_new ();
-      gchar *dir_path = g_strconcat (archive_path, "/", NULL);
       GFileEnumerator *enumerator;
 
-      set_entry_pathname (entry, dir_path);
-      archive_entry_set_filetype (entry, AE_IFDIR);
-      archive_entry_set_perm (entry, 0755);
-      archive_entry_set_mtime (entry,
-                               (time_t) g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED),
-                               0);
-      if (archive_write_header (wa, entry) != ARCHIVE_OK)
+      if (!sink->add_dir (sink, archive_path, info, error))
         {
-          set_libarchive_error (error, wa, _("Could not write the archive"));
-          archive_entry_free (entry);
-          g_free (dir_path);
           g_object_unref (info);
           return FALSE;
         }
-      archive_entry_free (entry);
 
       enumerator = g_file_enumerate_children (
         file, G_FILE_ATTRIBUTE_STANDARD_NAME,
         G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, NULL, error);
       if (enumerator == NULL)
         {
-          g_free (dir_path);
           g_object_unref (info);
           return FALSE;
         }
@@ -3995,17 +4126,16 @@ add_local_file_recursive (struct archive   *wa,
           g_free (name);
           g_object_unref (child_info);
 
-          ok = add_local_file_recursive (wa, child, child_path, data,
+          ok = add_local_file_recursive (sink, child, child_path, data,
                                          done_bytes, error);
           g_free (child_path);
           g_object_unref (child);
         }
       g_object_unref (enumerator);
-      g_free (dir_path);
     }
   else if (type == G_FILE_TYPE_REGULAR)
     {
-      ok = write_local_regular_file (wa, file, info, archive_path, data,
+      ok = write_local_regular_file (sink, file, info, archive_path, data,
                                      done_bytes, error);
     }
   else
@@ -4019,6 +4149,92 @@ add_local_file_recursive (struct archive   *wa,
   return ok;
 }
 
+/* --- ZIP fast path -------------------------------------------------- */
+
+static gboolean
+zip_rules_is_excluded (const gchar *key, gpointer user_data)
+{
+  return entry_is_excluded (user_data, key);
+}
+
+static gchar *
+zip_rules_renamed (const gchar *key, gpointer user_data)
+{
+  return entry_renamed_path (user_data, key);
+}
+
+typedef struct
+{
+  RewriteTaskData *data;
+  guint64          done;
+} ZipProgress;
+
+static void
+zip_progress_cb (guint64 bytes_delta, const gchar *entry, gpointer user_data)
+{
+  ZipProgress *zp = user_data;
+
+  zp->done += bytes_delta;
+  report_progress (zp->data->progress_callback, zp->data->progress_data,
+                   zp->done, zp->data->total_bytes, entry);
+}
+
+/* Edits a ZIP archive without recompressing anything (fr-zip-edit.c).
+ * Returns FALSE with *attempted == FALSE when this archive is not
+ * eligible, in which case nothing has been touched and the caller
+ * uses the libarchive rewrite. */
+static gboolean
+rewrite_zip_fast (RewriteTaskData *data, gboolean *attempted, GError **error)
+{
+  FrZipEditor *editor;
+  FrZipEditRules rules = { zip_rules_is_excluded, zip_rules_renamed, data };
+  ZipProgress zp = { data, 0 };
+  ZipSink sink;
+  gboolean ok = FALSE;
+
+  *attempted = FALSE;
+  if (g_strcmp0 (data->format->id, "zip") != 0)
+    return FALSE;
+  /* Encryption stays with libarchive (new entries would have to be
+   * encrypted, and existing ones are refused by the parser anyway). */
+  if (data->password != NULL && data->password[0] != '\0')
+    return FALSE;
+  editor = fr_zip_editor_open (data->archive_path);
+  if (editor == NULL)
+    return FALSE;
+  *attempted = TRUE;
+
+  if (!fr_zip_editor_begin (editor, &rules, data->compression_level,
+                            data->cancellable, zip_progress_cb, &zp, error))
+    goto out;
+
+  sink.base = zip_sink_vtable;
+  sink.editor = editor;
+  for (GList *l = data->add_files; l != NULL; l = l->next)
+    {
+      GFile *file = l->data;
+      gchar *archive_path = archive_path_for_added_file (data, file);
+      gboolean added;
+
+      added = add_local_file_recursive (&sink.base, file, archive_path, data,
+                                        &zp.done, error);
+      g_free (archive_path);
+      if (!added)
+        goto out;
+    }
+  ok = fr_zip_editor_commit (editor, error);
+
+out:
+  if (!ok)
+    fr_zip_editor_abort (editor);
+  g_debug ("zip fast path: %s %s (%s, %u existing entries)",
+           data->archive_path, ok ? "done" : "not used",
+           fr_zip_editor_is_in_place (editor) ? "append in place" : "raw copy",
+           fr_zip_editor_get_entry_count (editor));
+  fr_zip_editor_free (editor);
+  return ok;
+}
+
 static gboolean
 rewrite_archive_sync (RewriteTaskData *data, GError **error)
 {
@@ -4029,6 +4245,7 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
   char buffer[64 * 1024];
   guint64 done = 0;
   struct stat original_st;
+  LibarchiveSink sink;
 
   if (data->format == NULL || !data->format->writable)
     {
@@ -4036,6 +4253,32 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
                    _("This archive format cannot be modified"));
       return FALSE;
     }
+
+  /* ZIP: edit in place / by raw copy when the archive allows it. A
+   * failure other than cancellation leaves the archive intact and
+   * falls through to the full rewrite. */
+  {
+    GError *fast_error = NULL;
+    gboolean attempted = FALSE;
+
+    if (rewrite_zip_fast (data, &attempted, &fast_error))
+      {
+        report_progress (data->progress_callback, data->progress_data,
+                         data->total_bytes, data->total_bytes, NULL);
+        return TRUE;
+      }
+    if (attempted)
+      {
+        if (g_error_matches (fast_error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+          {
+            g_propagate_error (error, fast_error);
+            return FALSE;
+          }
+        g_debug ("zip fast path failed (%s), falling back to libarchive",
+                 fast_error != NULL ? fast_error->message : "?");
+        g_clear_error (&fast_error);
+      }
+  }
 
   tmp_path = g_strconcat (data->archive_path, ".XXXXXX", NULL);
   tmp_fd = g_mkstemp (tmp_path);
@@ -4160,12 +4403,14 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
     }
 
   /* Append the new local files. */
+  sink.base = libarchive_sink_vtable;
+  sink.wa = wa;
   for (GList *l = data->add_files; l != NULL; l = l->next)
     {
       GFile *file = l->data;
       gchar *archive_path = archive_path_for_added_file (data, file);
 
-      if (!add_local_file_recursive (wa, file, archive_path, data,
+      if (!add_local_file_recursive (&sink.base, file, archive_path, data,
                                      &done, error))
         {
           g_free (archive_path);
