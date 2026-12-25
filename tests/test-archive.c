@@ -6,6 +6,7 @@
  * Run with `meson test`.
  */
 #include "../src/fr-archive.h"
+#include "../src/fr-zip-edit.h"
 #include <archive.h>
 #include <archive_entry.h>
 #include <glib/gstdio.h>
@@ -13,6 +14,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef HAVE_LZMA_MT
+#include <lzma.h>
+#endif
 
 static GMainLoop *loop;
 static int failures = 0;
@@ -636,6 +640,483 @@ static void run_parallel_checks (const gchar *root) {
   g_free (saved_copy); g_free (zip); g_free (tar);
 }
 
+/* ---- Iteration C: threaded .xz decoding ---------------------------- */
+
+static gchar *sha256_of_file (const gchar *path) {
+  gchar *c = NULL; gsize l = 0; gchar *s = NULL;
+  if (g_file_get_contents (path, &c, &l, NULL)) s = g_compute_checksum_for_data (G_CHECKSUM_SHA256, (guint8 *) c, l);
+  g_free (c);
+  return s;
+}
+
+#ifdef HAVE_LZMA_MT
+/* Compresses `src` into `dst` with liblzma's threaded encoder and a
+ * small block size, so the result is a multi-block .xz regardless of
+ * the CPU count (xz -T0 would produce a single block for small input). */
+static gboolean write_multiblock_xz (const gchar *src, const gchar *dst, guint64 block_size) {
+  gchar *in = NULL; gsize in_len = 0;
+  if (!g_file_get_contents (src, &in, &in_len, NULL)) return FALSE;
+  lzma_mt mt = { 0 };
+  mt.flags = 0; mt.block_size = block_size; mt.timeout = 0;
+  mt.preset = 1; mt.filters = NULL; mt.check = LZMA_CHECK_CRC64;
+  mt.threads = MAX (g_get_num_processors (), 2);
+  lzma_stream strm = LZMA_STREAM_INIT;
+  if (lzma_stream_encoder_mt (&strm, &mt) != LZMA_OK) { g_free (in); return FALSE; }
+  gsize cap = in_len / 2 + (1 << 16);
+  guint8 *out = g_malloc (cap);
+  strm.next_in = (guint8 *) in; strm.avail_in = in_len;
+  strm.next_out = out; strm.avail_out = cap;
+  lzma_ret r;
+  while ((r = lzma_code (&strm, LZMA_FINISH)) == LZMA_OK) {
+    if (strm.avail_out == 0) { gsize used = cap; cap *= 2; out = g_realloc (out, cap); strm.next_out = out + used; strm.avail_out = cap - used; }
+  }
+  gboolean ok = (r == LZMA_STREAM_END);
+  gsize out_len = cap - strm.avail_out;
+  lzma_end (&strm);
+  if (ok) ok = g_file_set_contents (dst, (gchar *) out, out_len, NULL);
+  g_free (out); g_free (in);
+  return ok;
+}
+
+/* Number of blocks in the .xz index (lzma_file_info_decoder). */
+static guint count_xz_blocks (const gchar *path) {
+  gchar *c = NULL; gsize l = 0; guint n = 0;
+  if (!g_file_get_contents (path, &c, &l, NULL)) return 0;
+  lzma_index *idx = NULL; guint64 memlimit = 64u << 20;
+  lzma_stream strm = LZMA_STREAM_INIT;
+  if (lzma_file_info_decoder (&strm, &idx, memlimit, l) == LZMA_OK) {
+    strm.next_in = (guint8 *) c; strm.avail_in = l;
+    lzma_ret r;
+    while ((r = lzma_code (&strm, LZMA_RUN)) == LZMA_SEEK_NEEDED) { strm.next_in = (guint8 *) c + strm.seek_pos; strm.avail_in = l - strm.seek_pos; }
+    if (r == LZMA_STREAM_END && idx != NULL) { n = (guint) lzma_index_block_count (idx); lzma_index_end (idx, NULL); }
+    lzma_end (&strm);
+  }
+  g_free (c);
+  return n;
+}
+#endif
+
+static void set_env_or_unset (const gchar *name, const gchar *value) {
+  if (value) g_setenv (name, value, TRUE); else g_unsetenv (name);
+}
+
+static void run_xz_checks (const gchar *root) {
+#ifdef HAVE_LZMA_MT
+  gchar *tar = g_build_filename (root, "mt.tar", NULL);
+  gchar *txz = g_build_filename (root, "mt.tar.xz", NULL);
+  gchar *saved = g_strdup (g_getenv ("ARCHIMEDES_XZ_THREADS"));
+
+  CHECK (write_fixture (tar, "tar", TRUE), "xz: write tar fixture");
+  CHECK (write_multiblock_xz (tar, txz, 1u << 20), "xz: compress with lzma_stream_encoder_mt (1 MiB blocks)");
+  guint blocks = count_xz_blocks (txz);
+  printf ("  mt.tar.xz: %u block(s)\n", blocks);
+  CHECK (blocks >= 2, "xz: fixture is a multi-block stream");
+
+  /* Threaded decoder (auto picks it for >= 2 blocks) and libarchive's
+   * own decoder must produce byte-identical trees; SHA-256 per file. */
+  g_unsetenv ("ARCHIMEDES_XZ_THREADS");
+  { gchar *d = g_build_filename (root, "xz-out-mt", NULL); verify_extraction (txz, d, "xz mt", TRUE); g_free (d); }
+  g_setenv ("ARCHIMEDES_XZ_THREADS", "1", TRUE);
+  { gchar *d = g_build_filename (root, "xz-out-1", NULL); verify_extraction (txz, d, "xz libarchive", TRUE); g_free (d); }
+  g_setenv ("ARCHIMEDES_XZ_THREADS", "4", TRUE);
+  { gchar *d = g_build_filename (root, "xz-out-4", NULL); verify_extraction (txz, d, "xz 4 threads", TRUE); g_free (d); }
+
+  /* Cancellation through the threaded reader: the extraction must stop
+   * with G_IO_ERROR_CANCELLED and the decoder must be torn down cleanly
+   * (ASan/LSan would flag a missing lzma_end). */
+  g_unsetenv ("ARCHIMEDES_XZ_THREADS");
+  {
+    GError *error = NULL;
+    FrArchive *ar = fr_archive_new ();
+    GFile *f = g_file_new_for_path (txz);
+    gchar *d = g_build_filename (root, "xz-out-cancel", NULL);
+    CancelCtx cc = { g_cancellable_new (), 0 };
+    Wait w = { NULL };
+    fr_archive_set_file (ar, f);
+    if (load_sync (ar, NULL, &error)) {
+      g_mkdir_with_parents (d, 0755);
+      GPtrArray *items = all_items (ar, d);
+      fr_archive_extract_async (ar, d, items, cc.cancellable, cancel_on_progress, &cc, wait_cb, &w);
+      g_main_loop_run (loop);
+      gboolean ok = fr_archive_extract_finish (ar, w.result, &error);
+      CHECK (!ok && error && g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED), "xz: cancellation reports G_IO_ERROR_CANCELLED");
+      CHECK (count_regular_files (d) < 11, "xz: cancelled extraction did not write everything");
+      if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+      g_clear_object (&w.result);
+      g_ptr_array_free (items, TRUE);
+    } else { CHECK (FALSE, "xz: load for cancellation test"); g_clear_error (&error); }
+    g_object_unref (cc.cancellable); g_object_unref (f); g_object_unref (ar); g_free (d);
+  }
+
+  /* Corrupted payload: the error must come from the xz decoder, not a
+   * misleading "truncated" message, and nothing must crash. */
+  {
+    gchar *bad = g_build_filename (root, "bad.tar.xz", NULL);
+    gchar *c = NULL; gsize l = 0;
+    if (g_file_get_contents (txz, &c, &l, NULL) && l > 4096) {
+      memset (c + l / 2, 'X', 64);
+      g_file_set_contents (bad, c, l, NULL);
+      FrArchive *ar = fr_archive_new ();
+      GFile *f = g_file_new_for_path (bad);
+      GError *error = NULL;
+      fr_archive_set_file (ar, f);
+      gboolean loaded = load_sync (ar, NULL, &error);
+      if (loaded) {
+        gchar *d = g_build_filename (root, "xz-out-bad", NULL);
+        g_mkdir_with_parents (d, 0755);
+        GPtrArray *items = all_items (ar, d);
+        loaded = fr_archive_extract_items_sync (ar, d, items, NULL, &error);
+        g_ptr_array_free (items, TRUE); g_free (d);
+      }
+      CHECK (!loaded && error != NULL, "xz: corrupt stream is reported as an error");
+      if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+      g_object_unref (f); g_object_unref (ar);
+    }
+    g_free (c); g_free (bad);
+  }
+
+  set_env_or_unset ("ARCHIMEDES_XZ_THREADS", saved);
+  g_free (saved); g_free (tar); g_free (txz);
+#else
+  (void) root;
+  printf ("skip: xz checks (built without HAVE_LZMA_MT)\n");
+#endif
+}
+
+/* ---- Iteration C: ZIP fast path ------------------------------------ */
+
+/* Appends an archive comment to a ZIP by patching its EOCD (which is
+ * the last 22 bytes when there is no comment yet). */
+static gboolean zip_set_comment (const gchar *path, const gchar *comment) {
+  gchar *c = NULL; gsize l = 0;
+  if (!g_file_get_contents (path, &c, &l, NULL) || l < 22) { g_free (c); return FALSE; }
+  guint8 *eocd = (guint8 *) c + l - 22;
+  if (memcmp (eocd, "PK\005\006", 4) != 0) { g_free (c); return FALSE; }
+  gsize clen = strlen (comment);
+  eocd[20] = clen & 0xff; eocd[21] = (clen >> 8) & 0xff;
+  GByteArray *b = g_byte_array_new ();
+  g_byte_array_append (b, (guint8 *) c, l);
+  g_byte_array_append (b, (const guint8 *) comment, clen);
+  gboolean ok = g_file_set_contents (path, (gchar *) b->data, b->len, NULL);
+  g_byte_array_unref (b); g_free (c);
+  return ok;
+}
+
+static gboolean unzip_test (const gchar *path, const gchar *label) {
+  gchar *unzip = g_find_program_in_path ("unzip");
+  if (unzip == NULL) { printf ("skip: %s (no `unzip` in PATH)\n", label); return TRUE; }
+  gchar *argv[] = { unzip, "-tqq", (gchar *) path, NULL };
+  gint status = -1; gchar *err = NULL;
+  gboolean spawned = g_spawn_sync (NULL, argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL, NULL, NULL, NULL, &err, &status, NULL);
+  gboolean ok = spawned && g_spawn_check_wait_status (status, NULL);
+  if (!ok && err && *err) printf ("  unzip: %s\n", err);
+  g_free (err); g_free (unzip);
+  return ok;
+}
+
+static guint count_dir_entries (const gchar *dir) {
+  GDir *d = g_dir_open (dir, 0, NULL); guint n = 0;
+  if (!d) return 0;
+  while (g_dir_read_name (d)) n++;
+  g_dir_close (d);
+  return n;
+}
+
+static gboolean add_sync (FrArchive *ar, GList *files, const gchar *dest, GCancellable *c, FrProgressCallback cb, gpointer cbdata, GError **error) {
+  Wait w = { NULL };
+  fr_archive_add_async (ar, files, dest, c, cb, cbdata, wait_cb, &w);
+  g_main_loop_run (loop);
+  gboolean ok = fr_archive_add_finish (ar, w.result, error);
+  g_clear_object (&w.result);
+  return ok;
+}
+
+static gboolean delete_sync (FrArchive *ar, const gchar *path, GError **error) {
+  FrArchiveFile *f = get_path_obj (ar, path);
+  if (f == NULL) { g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "no entry %s", path); return FALSE; }
+  GPtrArray *del = g_ptr_array_new_with_free_func (g_object_unref);
+  g_ptr_array_add (del, f);
+  Wait w = { NULL };
+  fr_archive_delete_async (ar, del, NULL, NULL, NULL, wait_cb, &w);
+  g_main_loop_run (loop);
+  gboolean ok = fr_archive_delete_finish (ar, w.result, error);
+  g_clear_object (&w.result); g_ptr_array_unref (del);
+  return ok;
+}
+
+static gboolean rename_sync (FrArchive *ar, const gchar *path, const gchar *new_path, GError **error) {
+  FrArchiveFile *f = get_path_obj (ar, path);
+  if (f == NULL) { g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "no entry %s", path); return FALSE; }
+  Wait w = { NULL };
+  fr_archive_rename_async (ar, f, new_path, NULL, wait_cb, &w);
+  g_main_loop_run (loop);
+  gboolean ok = fr_archive_rename_finish (ar, w.result, error);
+  g_clear_object (&w.result); g_object_unref (f);
+  return ok;
+}
+
+/* Lists "path\tsize\tsha256-of-extracted" for every entry, sorted, so two
+ * archives can be compared regardless of how they were produced. */
+static gchar *archive_fingerprint (const gchar *archive, const gchar *dest) {
+  GError *error = NULL;
+  FrArchive *ar = fr_archive_new ();
+  GFile *f = g_file_new_for_path (archive);
+  GString *out = g_string_new (NULL);
+  fr_archive_set_file (ar, f);
+  if (load_sync (ar, NULL, &error)) {
+    g_mkdir_with_parents (dest, 0755);
+    GPtrArray *items = all_items (ar, dest);
+    if (!fr_archive_extract_items_sync (ar, dest, items, NULL, &error)) g_string_append_printf (out, "EXTRACT FAILED: %s\n", error->message);
+    g_ptr_array_free (items, TRUE);
+    GListModel *m = G_LIST_MODEL (fr_archive_get_files (ar));
+    GPtrArray *lines = g_ptr_array_new_with_free_func (g_free);
+    for (guint i = 0; i < g_list_model_get_n_items (m); i++) {
+      FrArchiveFile *e = g_list_model_get_item (m, i);
+      gchar *p = g_build_filename (dest, fr_archive_file_get_full_path (e), NULL);
+      gchar *sum = fr_archive_file_get_is_directory (e) ? g_strdup ("dir") : fr_archive_file_get_is_link (e) ? g_file_read_link (p, NULL) : sha256_of_file (p);
+      g_ptr_array_add (lines, g_strdup_printf ("%s\t%" G_GUINT64_FORMAT "\t%s", fr_archive_file_get_full_path (e), fr_archive_file_get_size (e), sum ? sum : "?"));
+      g_free (sum); g_free (p); g_object_unref (e);
+    }
+    g_ptr_array_sort_values (lines, (GCompareFunc) g_strcmp0);
+    for (guint i = 0; i < lines->len; i++) { g_string_append (out, g_ptr_array_index (lines, i)); g_string_append_c (out, '\n'); }
+    g_ptr_array_free (lines, TRUE);
+  } else g_string_append_printf (out, "LOAD FAILED: %s\n", error->message);
+  g_clear_error (&error);
+  g_object_unref (f); g_object_unref (ar);
+  return g_string_free (out, FALSE);
+}
+
+static gboolean rules_exclude_mid (const gchar *key, gpointer u) { (void) u; return g_strcmp0 (key, "deep/mid.bin") == 0; }
+static gchar *rules_rename_implicit (const gchar *key, gpointer u) {
+  (void) u;
+  if (g_str_has_prefix (key, "implicit/")) return g_strconcat ("moved/", key + strlen ("implicit/"), NULL);
+  return NULL;
+}
+
+/* Runs the whole add/delete/rename scenario once; `label` tells the
+ * two runs (fast path on / off) apart. Returns the fingerprint. */
+static gchar *run_zip_edit_scenario (const gchar *root, const gchar *label, const gchar *local_dir, const gchar *empty_file, const gchar *jpg_file) {
+  GError *error = NULL;
+  gchar *zip = g_strdup_printf ("%s/edit-%s.zip", root, label);
+  gchar *msg;
+  CHECK (write_fixture (zip, "zip", FALSE), "edit: write zip fixture");
+  CHECK (zip_set_comment (zip, "Archimedes test comment"), "edit: set archive comment");
+  struct stat before; stat (zip, &before);
+  guint entries_before = count_dir_entries (root);
+
+  FrArchive *ar = fr_archive_new ();
+  GFile *f = g_file_new_for_path (zip);
+  fr_archive_set_file (ar, f);
+  CHECK (load_sync (ar, NULL, &error), "edit: load fixture");
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+
+  /* 1. Add: a folder tree (nested paths, an empty file, an already
+   *    compressed extension) below a nested destination plus a root
+   *    level empty file. */
+  GList *files = NULL;
+  files = g_list_append (files, g_file_new_for_path (local_dir));
+  files = g_list_append (files, g_file_new_for_path (jpg_file));
+  gboolean ok = add_sync (ar, files, "nested/deeper", NULL, NULL, NULL, &error);
+  msg = g_strdup_printf ("%s: add folder below nested/deeper", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  g_list_free_full (files, g_object_unref);
+  files = g_list_append (NULL, g_file_new_for_path (empty_file));
+  ok = add_sync (ar, files, "", NULL, NULL, NULL, &error);
+  msg = g_strdup_printf ("%s: add empty file at root", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  g_list_free_full (files, g_object_unref);
+  CHECK (load_sync (ar, NULL, &error), "edit: reload after add");
+  CHECK (find_path (ar, "nested/deeper/local/sub/inner.txt") && find_path (ar, "nested/deeper/local/zero.txt") && find_path (ar, "nested/deeper/photo.jpg") && find_path (ar, "empty-root.txt"), "edit: added entries present");
+  /* libarchive's ZIP writer has no comment support: only the fast path
+   * can keep it, so the rewrite run does not check it. */
+  gboolean fast = g_strcmp0 (label, "fast") == 0;
+  if (fast) { msg = g_strdup_printf ("%s: comment survives add", label); CHECK (g_strcmp0 (fr_archive_get_comment (ar), "Archimedes test comment") == 0, msg); g_free (msg); }
+
+  /* 2. Delete a file and a whole folder. */
+  ok = delete_sync (ar, "deep/mid.bin", &error);
+  msg = g_strdup_printf ("%s: delete deep/mid.bin", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  CHECK (load_sync (ar, NULL, &error), "edit: reload after delete");
+  ok = delete_sync (ar, "nested/deeper/local/sub", &error);
+  msg = g_strdup_printf ("%s: delete folder nested/deeper/local/sub", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  CHECK (load_sync (ar, NULL, &error), "edit: reload after folder delete");
+  CHECK (!find_path (ar, "deep/mid.bin") && !find_path (ar, "nested/deeper/local/sub/inner.txt") && find_path (ar, "nested/deeper/local/zero.txt"), "edit: deleted entries gone, siblings intact");
+
+  /* 3. Rename a file and a folder. */
+  ok = rename_sync (ar, "root-small.bin", "renamed/small.bin", &error);
+  msg = g_strdup_printf ("%s: rename root-small.bin", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  CHECK (load_sync (ar, NULL, &error), "edit: reload after rename");
+  ok = rename_sync (ar, "implicit", "moved", &error);
+  msg = g_strdup_printf ("%s: rename folder implicit -> moved", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  CHECK (load_sync (ar, NULL, &error), "edit: reload after folder rename");
+  CHECK (find_path (ar, "renamed/small.bin") && find_path (ar, "moved/dir/empty.txt") && !find_path (ar, "implicit/page.bin"), "edit: renamed entries present");
+  if (fast) { msg = g_strdup_printf ("%s: comment survives delete/rename", label); CHECK (g_strcmp0 (fr_archive_get_comment (ar), "Archimedes test comment") == 0, msg); g_free (msg); }
+
+  /* 4. Integrity by libarchive and by Info-ZIP. */
+  { Wait w = { NULL }; fr_archive_test_async (ar, NULL, NULL, NULL, wait_cb, &w); g_main_loop_run (loop);
+    ok = fr_archive_test_finish (ar, w.result, &error); g_clear_object (&w.result); }
+  msg = g_strdup_printf ("%s: libarchive integrity test", label); CHECK (ok, msg); g_free (msg);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  msg = g_strdup_printf ("%s: unzip -t accepts the result", label); CHECK (unzip_test (zip, msg), msg); g_free (msg);
+  msg = g_strdup_printf ("%s: no temporary files left behind", label); CHECK (count_dir_entries (root) == entries_before, msg); g_free (msg);
+
+  gchar *dest = g_strdup_printf ("%s/edit-%s-out", root, label);
+  gchar *fp = archive_fingerprint (zip, dest);
+  g_free (dest); g_object_unref (f); g_object_unref (ar); g_free (zip);
+  return fp;
+}
+
+static gboolean cancel_add_cb_called;
+static void cancel_add_cb (double fraction, const gchar *file, gpointer data) {
+  (void) fraction; (void) file;
+  cancel_add_cb_called = TRUE;
+  g_cancellable_cancel (data);
+}
+
+static void run_zip_edit_checks (const gchar *root) {
+  GError *error = NULL;
+  gchar *saved = g_strdup (g_getenv ("ARCHIMEDES_ZIP_FASTPATH"));
+
+  /* Local material to add. */
+  gchar *local = g_build_filename (root, "local", NULL);
+  gchar *local_sub = g_build_filename (local, "sub", NULL);
+  gchar *inner = g_build_filename (local_sub, "inner.txt", NULL);
+  gchar *zero = g_build_filename (local, "zero.txt", NULL);
+  gchar *big = g_build_filename (local, "big.txt", NULL);
+  gchar *jpg = g_build_filename (root, "photo.jpg", NULL);
+  gchar *empty_root = g_build_filename (root, "empty-root.txt", NULL);
+  g_mkdir_with_parents (local_sub, 0755);
+  g_file_set_contents (inner, "inner text\n", -1, NULL);
+  g_file_set_contents (zero, "", 0, NULL);
+  { GString *s = g_string_new (NULL); for (guint i = 0; i < 200000; i++) g_string_append_printf (s, "line %u of the big text file\n", i); g_file_set_contents (big, s->str, s->len, NULL); g_string_free (s, TRUE); }
+  { guint8 *d = g_malloc (300000); guint32 x = 12345; for (gsize i = 0; i < 300000; i++) { x = x * 1664525u + 1013904223u; d[i] = x >> 24; } g_file_set_contents (jpg, (gchar *) d, 300000, NULL); g_free (d); }
+  g_file_set_contents (empty_root, "", 0, NULL);
+
+  /* The editor must accept the libarchive-written fixture and refuse
+   * what it cannot handle. */
+  {
+    gchar *zip = g_build_filename (root, "probe.zip", NULL);
+    CHECK (write_fixture (zip, "zip", FALSE), "probe: write zip fixture");
+    CHECK (zip_set_comment (zip, "c"), "probe: set comment");
+    FrZipEditor *ed = fr_zip_editor_open (zip);
+    CHECK (ed != NULL, "probe: editor accepts a plain ZIP with comment");
+    if (ed) { CHECK (fr_zip_editor_get_entry_count (ed) == G_N_ELEMENTS (fixture) - 1, "probe: entry count matches fixture"); fr_zip_editor_free (ed); }
+
+    /* Direct API: delete + rename by raw copy, then verify. */
+    ed = fr_zip_editor_open (zip);
+    if (ed) {
+      FrZipEditRules rules = { rules_exclude_mid, rules_rename_implicit, NULL };
+      gboolean ok = fr_zip_editor_begin (ed, &rules, 6, NULL, NULL, NULL, &error);
+      CHECK (ok && !fr_zip_editor_is_in_place (ed), "probe: begin() chooses raw copy for delete/rename");
+      if (ok) ok = fr_zip_editor_add_dir (ed, "added-dir", 0755, 1700000000, &error);
+      if (ok) ok = fr_zip_editor_add_symlink (ed, "added-link", "deep/a/big2.bin", 1700000000, &error);
+      if (ok) { GFile *src = g_file_new_for_path (inner); ok = fr_zip_editor_begin_file (ed, "added-dir/inner.txt", src, 11, 0644, 1700000000, &error) && fr_zip_editor_write (ed, "inner text\n", 11, &error) && fr_zip_editor_end_file (ed, &error); g_object_unref (src); }
+      if (ok) ok = fr_zip_editor_commit (ed, &error);
+      CHECK (ok, "probe: direct edit commits");
+      if (!ok) { fr_zip_editor_abort (ed); printf ("  err=%s\n", error ? error->message : "?"); g_clear_error (&error); }
+      fr_zip_editor_free (ed);
+      FrArchive *ar = fr_archive_new (); GFile *f = g_file_new_for_path (zip); fr_archive_set_file (ar, f);
+      CHECK (load_sync (ar, NULL, &error), "probe: libarchive loads the edited archive");
+      CHECK (!find_path (ar, "deep/mid.bin") && find_path (ar, "moved/page.bin") && !find_path (ar, "implicit/page.bin") && find_path (ar, "added-dir/inner.txt") && find_path (ar, "added-link"), "probe: raw-copied edit has the expected entries");
+      CHECK (g_strcmp0 (fr_archive_get_comment (ar), "c") == 0, "probe: comment kept by raw copy");
+      CHECK (unzip_test (zip, "probe: unzip -t"), "probe: unzip -t accepts the raw-copied archive");
+      g_clear_error (&error); g_object_unref (f); g_object_unref (ar);
+    }
+
+    /* Prepended data (self-extractor style) is refused. */
+    gchar *sfx = g_build_filename (root, "sfx.zip", NULL);
+    { gchar *c = NULL; gsize l = 0; g_file_get_contents (zip, &c, &l, NULL); GByteArray *b = g_byte_array_new (); g_byte_array_append (b, (guint8 *) "STUB", 4); g_byte_array_append (b, (guint8 *) c, l); g_file_set_contents (sfx, (gchar *) b->data, b->len, NULL); g_byte_array_unref (b); g_free (c); }
+    CHECK (fr_zip_editor_open (sfx) == NULL, "probe: editor refuses prepended data");
+    /* Truncated archive is refused. */
+    gchar *trunc = g_build_filename (root, "trunc.zip", NULL);
+    { gchar *c = NULL; gsize l = 0; g_file_get_contents (zip, &c, &l, NULL); g_file_set_contents (trunc, c, l - 7, NULL); g_free (c); }
+    CHECK (fr_zip_editor_open (trunc) == NULL, "probe: editor refuses a truncated archive");
+    g_free (trunc); g_free (sfx); g_free (zip);
+  }
+
+  /* Same scenario through FrArchive with the fast path on and off:
+   * identical contents either way. */
+  g_unsetenv ("ARCHIMEDES_ZIP_FASTPATH");
+  gchar *fp_fast = run_zip_edit_scenario (root, "fast", local, empty_root, jpg);
+  g_setenv ("ARCHIMEDES_ZIP_FASTPATH", "0", TRUE);
+  gchar *fp_slow = run_zip_edit_scenario (root, "libarchive", local, empty_root, jpg);
+  g_unsetenv ("ARCHIMEDES_ZIP_FASTPATH");
+  CHECK (g_strcmp0 (fp_fast, fp_slow) == 0 && strstr (fp_fast, "FAILED") == NULL, "edit: fast path and libarchive rewrite give identical contents");
+  if (g_strcmp0 (fp_fast, fp_slow) != 0) printf ("--- fast ---\n%s--- libarchive ---\n%s", fp_fast, fp_slow);
+  g_free (fp_fast); g_free (fp_slow);
+
+  /* Append in place keeps the inode (no temp file); an error or a
+   * cancellation while appending restores the original byte for byte. */
+  {
+    gchar *zip = g_build_filename (root, "inplace.zip", NULL);
+    CHECK (write_fixture (zip, "zip", FALSE), "inplace: write zip fixture");
+    struct stat s1, s2;
+    FrArchive *ar = fr_archive_new (); GFile *f = g_file_new_for_path (zip); fr_archive_set_file (ar, f);
+    CHECK (load_sync (ar, NULL, &error), "inplace: load");
+    stat (zip, &s1);
+    GList *files = g_list_append (NULL, g_file_new_for_path (big));
+    gboolean ok = add_sync (ar, files, "", NULL, NULL, NULL, &error);
+    g_list_free_full (files, g_object_unref);
+    stat (zip, &s2);
+    CHECK (ok && s1.st_ino == s2.st_ino && s2.st_size > s1.st_size, "inplace: append keeps the same inode");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    CHECK (load_sync (ar, NULL, &error) && find_path (ar, "big.txt"), "inplace: appended entry is there");
+
+    gchar *before = sha256_of_file (zip);
+    GCancellable *c = g_cancellable_new ();
+    cancel_add_cb_called = FALSE;
+    files = g_list_append (NULL, g_file_new_for_path (local));
+    ok = add_sync (ar, files, "cancelled", c, cancel_add_cb, c, &error);
+    g_list_free_full (files, g_object_unref);
+    CHECK (!ok && g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED), "inplace: cancelled add reports G_IO_ERROR_CANCELLED");
+    CHECK (cancel_add_cb_called, "inplace: progress callback ran before cancelling");
+    if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+    gchar *after = sha256_of_file (zip);
+    CHECK (g_strcmp0 (before, after) == 0, "inplace: archive is byte-identical after a cancelled append");
+    CHECK (unzip_test (zip, "inplace: unzip -t"), "inplace: unzip -t accepts the restored archive");
+    g_free (before); g_free (after); g_object_unref (c);
+    g_object_unref (f); g_object_unref (ar); g_free (zip);
+  }
+
+  /* Encrypted archives stay with libarchive and stay encrypted. */
+  {
+    gchar *zip = g_build_filename (root, "enc-edit.zip", NULL);
+    GFile *f = g_file_new_for_path (zip);
+    FrArchive *ar = fr_archive_new ();
+    FrArchiveOptions *opt = fr_archive_options_new ("zip", 6, "pw");
+    Wait w = { NULL };
+    fr_archive_create_async (ar, f, opt, NULL, wait_cb, &w); g_main_loop_run (loop);
+    gboolean ok = fr_archive_create_finish (ar, w.result, &error); g_clear_object (&w.result);
+    GList *files = g_list_append (NULL, g_file_new_for_path (inner));
+    if (ok) ok = add_sync (ar, files, "", NULL, NULL, NULL, &error);
+    g_list_free_full (files, g_object_unref);
+    CHECK (ok, "enc: create encrypted zip with one entry");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    CHECK (fr_zip_editor_open (zip) == NULL, "enc: editor refuses an encrypted archive");
+    files = g_list_append (NULL, g_file_new_for_path (zero));
+    ok = add_sync (ar, files, "", NULL, NULL, NULL, &error);
+    g_list_free_full (files, g_object_unref);
+    CHECK (ok, "enc: add to encrypted zip (libarchive path)");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    FrArchive *ar2 = fr_archive_new (); fr_archive_set_file (ar2, f);
+    gboolean loaded = FALSE;
+    { Wait w2 = { NULL }; fr_archive_load_async (ar2, "pw", NULL, wait_cb, &w2); g_main_loop_run (loop); loaded = fr_archive_load_finish (ar2, w2.result, &error); g_clear_object (&w2.result); }
+    CHECK (loaded && fr_archive_get_encrypted (ar2) && find_path (ar2, "inner.txt") && find_path (ar2, "zero.txt"), "enc: result still encrypted with both entries");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    ok = delete_sync (ar2, "zero.txt", &error);
+    CHECK (ok, "enc: delete from encrypted zip (libarchive path)");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    fr_archive_options_free (opt); g_object_unref (ar2); g_object_unref (ar); g_object_unref (f); g_free (zip);
+  }
+
+  set_env_or_unset ("ARCHIMEDES_ZIP_FASTPATH", saved);
+  g_free (saved);
+  g_free (local); g_free (local_sub); g_free (inner); g_free (zero); g_free (big); g_free (jpg); g_free (empty_root);
+}
+
 int main (void) {
   GError *error = NULL;
   gchar *root = g_dir_make_tmp ("frtestXXXXXX", &error);
@@ -812,6 +1293,20 @@ int main (void) {
   run_collect_checks(root);
   run_sparse_checks(root);
   run_parallel_checks(root);
+
+  /* ---- Iteration C: threaded xz, ZIP fast path ------------------- */
+  run_xz_checks(root);
+  run_zip_edit_checks(root);
+
+  /* Everything main() allocated: the test must be LSan-clean. */
+  g_object_unref(ar); g_object_unref(ar2); g_object_unref(ar3); g_object_unref(ar4);
+  g_object_unref(zipf); g_object_unref(tgzf); g_object_unref(ezipf);
+  fr_archive_options_free(opt); fr_archive_options_free(opt2); fr_archive_options_free(opt3);
+  g_free(zip); g_free(tgz); g_free(ezip); g_free(outdir); g_free(target);
+  g_free(fa); g_free(fb); g_free(indir); g_free(subdir);
+  g_main_loop_unref(loop);
+  if (!g_getenv("TEST_KEEP")) { gchar *rm[] = { "rm", "-rf", "--", root, NULL }; g_spawn_sync(NULL, rm, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, NULL, NULL); }
+  g_free(root);
 
   printf("\n%s (%d failures)\n", failures?"FAILURES":"ALL OK", failures);
   return failures;

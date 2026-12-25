@@ -1208,7 +1208,7 @@ fr_zip_editor_add_dir (FrZipEditor  *ed,
 {
   gchar *name = g_str_has_suffix (archive_path, "/")
                 ? g_strdup (archive_path) : g_strconcat (archive_path, "/", NULL);
-  guint32 ext = ((S_IFDIR | (mode & 07777)) << 16) | 0x10;
+  guint32 ext = ((guint32) (S_IFDIR | (mode & 07777)) << 16) | 0x10;
   gboolean ok = write_simple_entry (ed, name, NULL, 0, ext, mtime, error);
 
   g_free (name);
@@ -1222,7 +1222,7 @@ fr_zip_editor_add_symlink (FrZipEditor  *ed,
                            gint64        mtime,
                            GError      **error)
 {
-  guint32 ext = (S_IFLNK | 0777) << 16;
+  guint32 ext = (guint32) (S_IFLNK | 0777) << 16;
 
   return write_simple_entry (ed, archive_path, (const guint8 *) target,
                              strlen (target), ext, mtime, error);
@@ -1480,7 +1480,7 @@ fr_zip_editor_end_file (FrZipEditor  *ed,
   ok = out_patch (&ed->out, ed->file_header_pos, rec->data, rec->len, error);
   if (ok)
     {
-      ext_attrs = (S_IFREG | (ed->file_mode & 07777)) << 16;
+      ext_attrs = (guint32) (S_IFREG | (ed->file_mode & 07777)) << 16;
       append_central_record (ed->new_cd, MADE_BY_UNIX | VERSION_DEFLATE, VERSION_DEFLATE,
                              ed->file_flags, ed->file_method, dos_time, dos_date,
                              ed->file_crc, ed->file_csize, ed->file_usize,

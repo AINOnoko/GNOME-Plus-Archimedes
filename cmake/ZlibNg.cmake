@@ -119,7 +119,7 @@ if(NOT _zng_mode STREQUAL "OFF")
       "Install it (Fedora: zlib-ng-compat-devel; Arch: zlib-ng-compat; "
       "from source: cmake -DZLIB_COMPAT=ON) or configure with -DUSE_ZLIB_NG=AUTO/OFF.")
   else()
-    set(_zng_status "not found — using the system zlib through libarchive (USE_ZLIB_NG=AUTO)")
+    set(_zng_status "not found — using the system zlib (USE_ZLIB_NG=AUTO)")
   endif()
 endif()
 

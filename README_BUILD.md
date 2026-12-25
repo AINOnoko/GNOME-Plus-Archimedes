@@ -27,6 +27,8 @@ sudo scripts/install.sh --system  # … or /usr/local
 | libadwaita | 1.5 | `libadwaita-1-dev` | `libadwaita-devel` |
 | GLib / GIO / GObject | 2.76 | (pulled in by GTK) | `glib2-devel` |
 | libarchive | 3.6 | `libarchive-dev` | `libarchive-devel` |
+| zlib | 1.2.11 | `zlib1g-dev` | `zlib-devel` |
+| optional: liblzma | 5.8.1 (threaded .xz decoding, see below) | `liblzma-dev` | `xz-devel` |
 | glib-compile-resources, glib-compile-schemas | — | `libglib2.0-dev-bin` | `glib2-devel` |
 | gettext (`msgfmt`, `xgettext`) | 0.19.8 | `gettext` | `gettext` |
 | optional: `desktop-file-validate`, `appstreamcli` | — | `desktop-file-utils`, `appstream` | same |
@@ -136,8 +138,9 @@ cumulative: a v4 build also has `ARCH_X86_64_V3`, `ARCH_X86_64`, `ARCH_X86`):
 
 ### zlib-ng (`USE_ZLIB_NG`, default `AUTO`)
 
-Archimedes itself never calls zlib, libarchive does — through the classic
-zlib ABI. [zlib-ng](https://github.com/zlib-ng/zlib-ng) built in *compat*
+Apart from the ZIP editor (raw deflate and CRC-32 for appended files)
+Archimedes does not call zlib itself, libarchive does — through the
+classic zlib ABI. [zlib-ng](https://github.com/zlib-ng/zlib-ng) built in *compat*
 mode exports that ABI with SIMD inflate (SSE4.2/AVX2/AVX-512, NEON, RVV),
 so linking it **ahead of libarchive** makes the dynamic linker bind
 libarchive's `inflate()` to zlib-ng: +40–60 % on DEFLATE-heavy archives
@@ -185,10 +188,42 @@ automatic. `G_MESSAGES_DEBUG=all` prints the decision. A small timing
 harness is available as `cmake --build <dir> --target bench-extract`
 (`tests/bench-extract ARCHIVE DEST [REPEAT]`).
 
+### Threaded .xz decoding (`ENABLE_LZMA_MT`, `ARCHIMEDES_XZ_THREADS`)
+
+`.tar.xz` / `.txz` archives (detected by extension or by the xz magic)
+are decoded with liblzma's threaded decoder when the stream has at
+least two blocks (`xz -T0` writes such files); libarchive then only
+parses the tar. This needs liblzma **>= 5.8.1** — the threaded decoder
+of older releases has CVE-2025-31115 — so CMake defines `HAVE_LZMA_MT`
+only when that version is found; otherwise, or with
+`-DENABLE_LZMA_MT=OFF`, xz goes through libarchive's single-threaded
+decoder as before. The summary line `xz threads:` shows the outcome.
+`ARCHIMEDES_XZ_THREADS` overrides the runtime decision: `1` forces
+libarchive, `N` forces N decoder threads, unset or `0` is automatic
+(block count, `MIN(CPUs, 32)` threads, memory limit of a quarter of RAM).
+
+### In-place ZIP editing (`ARCHIMEDES_ZIP_FASTPATH`)
+
+Adding, deleting and renaming entries of a ZIP archive is done without
+recompressing anything (`src/fr-zip-edit.c`): new files are appended
+over the old central directory, deletions and renames copy the
+compressed payloads verbatim into a temp file in the same directory
+followed by an atomic rename. Archives the editor does not fully
+understand (encrypted, multi-disk, self-extracting stubs, damaged
+end records) and any archive with a password go through the libarchive
+rewrite as before, as does any failure other than a cancellation.
+`ARCHIMEDES_ZIP_FASTPATH=0` disables the fast path; `G_MESSAGES_DEBUG=all`
+prints which path was taken. Timing harness:
+`cmake --build <dir> --target bench-zip-edit`, then
+`tests/bench-zip-edit add|delete|rename ARCHIVE …` (`BENCH_COPY=path`
+works on a fresh copy each run).
+
 ### Tests
 
 `ctest` runs `archive-roundtrip` (`tests/test-archive.c` against the
-libarchive backend, 120 s timeout), `gsettings-schema-valid`
+libarchive backend, 120 s timeout; in sanitizer builds LeakSanitizer is
+on and the test must stay leak-free — `TEST_KEEP=1` keeps its temporary
+directory), `gsettings-schema-valid`
 (`glib-compile-schemas --strict --dry-run`) and, when `desktop-file-validate`
 is installed, `desktop-file-valid`.
 
