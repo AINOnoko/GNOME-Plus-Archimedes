@@ -12,3 +12,7 @@ if(ARCHIMEDES_SANITIZERS_ENABLED)
   set_tests_properties(archive-roundtrip PROPERTIES
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
 endif()
+
+# Timing harness (not a test): bench-extract ARCHIVE DEST [REPEAT]
+add_executable(bench-extract EXCLUDE_FROM_ALL bench-extract.c)
+target_link_libraries(bench-extract PRIVATE archimedes_backend)

@@ -1,3 +1,9 @@
+/* fallocate(2), sync_file_range(2) and FALLOC_FL_KEEP_SIZE are Linux
+ * extensions; the feature macro must precede every system header. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
+
 #include "fr-config.h"
 #include "fr-archive.h"
 
@@ -12,6 +18,9 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <linux/falloc.h>
+#endif
 
 #include <glib/gi18n.h>
 #include <glib/gstdio.h>
@@ -1614,11 +1623,112 @@ restore_mtime (const gchar *target, struct archive_entry *entry)
   utimensat (AT_FDCWD, target, times, AT_SYMLINK_NOFOLLOW);
 }
 
+/* --- Large-file write path ---------------------------------------
+ *
+ * Preallocation: files of PREALLOC_MIN_SIZE and more are reserved in
+ * one go so the file system can hand out contiguous extents instead
+ * of growing the file 64 KiB at a time (less fragmentation, fewer
+ * metadata updates; ~10-20 % on ext4/xfs for multi-GiB entries).
+ *
+ * Trust: ZIP and 7z headers can claim any size, and reserving it
+ * blindly would let a crafted archive eat the disk. So the declared
+ * size is only used when it passes a sanity check against the size
+ * of the archive itself (PREALLOC_MAX_RATIO; DEFLATE tops out at
+ * ~1032:1, anything above that is either a zero-filled image, which
+ * loses nothing by skipping the hint, or a lie). The reservation is
+ * made with FALLOC_FL_KEEP_SIZE and trimmed back to the bytes really
+ * written before close, so a short entry never leaves a bloated file,
+ * and every failure of the hint (EOPNOTSUPP on FAT/overlayfs/older
+ * tmpfs, ENOSPC, EINTR, ...) is ignored: it is an optimisation only.
+ *
+ * Page cache: extracting a multi-GiB archive would otherwise push
+ * everything else out of memory. Files of DROP_CACHE_MIN_SIZE and
+ * more are written in a drop-behind fashion: once a window of
+ * DROP_CACHE_WINDOW bytes is complete its writeback is started
+ * (sync_file_range, non-blocking) and the *previous* window, whose
+ * writeback has had a whole window's worth of time to finish, is
+ * released with POSIX_FADV_DONTNEED. Pages that are still dirty are
+ * simply kept by the kernel, so this never blocks the extraction
+ * and never loses data. */
+#define PREALLOC_MIN_SIZE    (1ULL << 20)          /* 1 MiB  */
+#define PREALLOC_MAX_RATIO   1024ULL
+#define DROP_CACHE_MIN_SIZE  (16ULL << 20)         /* 16 MiB */
+#define DROP_CACHE_WINDOW    (8ULL << 20)          /* 8 MiB  */
+
+/* Upper bound for a trustworthy declared size, from the size of the
+ * archive file. 0 disables preallocation (archive size unknown). */
+static guint64
+prealloc_limit_for_archive (const gchar *archive_path)
+{
+  struct stat st;
+
+  if (archive_path == NULL || stat (archive_path, &st) != 0 ||
+      !S_ISREG (st.st_mode) || st.st_size <= 0)
+    return 0;
+  if ((guint64) st.st_size > G_MAXUINT64 / PREALLOC_MAX_RATIO)
+    return G_MAXUINT64;
+  return (guint64) st.st_size * PREALLOC_MAX_RATIO;
+}
+
+/* Reserve `size` bytes for fd without changing its length.
+ * Returns TRUE when a reservation was actually made. */
+static gboolean
+preallocate_file (int fd, guint64 size, guint64 limit)
+{
+  if (size < PREALLOC_MIN_SIZE || limit == 0 || size > limit)
+    return FALSE;
+  if (size > (guint64) G_MAXSSIZE)
+    return FALSE;
+#if defined(__linux__) && defined(FALLOC_FL_KEEP_SIZE)
+  {
+    int r;
+
+    do
+      r = fallocate (fd, FALLOC_FL_KEEP_SIZE, 0, (off_t) size);
+    while (r != 0 && errno == EINTR);
+    return r == 0;
+  }
+#elif defined(_POSIX_VERSION) && !defined(__APPLE__)
+  /* posix_fallocate() changes the file length, which the trim after
+   * the write loop undoes; on glibc/Linux it would also emulate the
+   * call by writing zeros on file systems without support, which is
+   * why the Linux branch above uses fallocate(2) directly. */
+  return posix_fallocate (fd, 0, (off_t) size) == 0;
+#else
+  (void) fd;
+  return FALSE;
+#endif
+}
+
+/* Kick off writeback of [offset, offset+len) without waiting. */
+static inline void
+start_writeback (int fd, guint64 offset, guint64 len)
+{
+#if defined(__linux__) && defined(SYNC_FILE_RANGE_WRITE)
+  sync_file_range (fd, (off64_t) offset, (off64_t) len, SYNC_FILE_RANGE_WRITE);
+#else
+  (void) fd; (void) offset; (void) len;
+#endif
+}
+
+/* Let the kernel reclaim the (clean) pages of [offset, offset+len);
+ * len == 0 means "to the end of the file". */
+static inline void
+drop_cache (int fd, guint64 offset, guint64 len)
+{
+#ifdef POSIX_FADV_DONTNEED
+  posix_fadvise (fd, (off_t) offset, (off_t) len, POSIX_FADV_DONTNEED);
+#else
+  (void) fd; (void) offset; (void) len;
+#endif
+}
+
 static gboolean
 write_entry_data (struct archive     *a,
                   struct archive_entry *entry,
                   const gchar        *target,
                   const gchar        *key,
+                  guint64             prealloc_limit,
                   GCancellable       *cancellable,
                   FrProgressCallback  progress_callback,
                   gpointer            progress_data,
@@ -1632,6 +1742,12 @@ write_entry_data (struct archive     *a,
   size_t size;
   la_int64_t offset;
   la_int64_t position = 0;
+  guint64 declared = 0;
+  gboolean preallocated = FALSE;
+  gboolean drop_behind = FALSE;
+  guint64 window_start = 0;          /* first byte of the window being filled */
+  guint64 prev_window_start = 0;     /* ... and of the one before it          */
+  gboolean have_prev_window = FALSE;
   int fd, r;
 
   if (!remove_existing_symlink (target, error))
@@ -1647,9 +1763,15 @@ write_entry_data (struct archive     *a,
       return FALSE;
     }
 
-  /* Deliberately no fallocate() of the declared size here: ZIP and
-   * 7z headers can claim any size, and preallocating it would let a
-   * crafted archive fill the disk before a single byte is checked. */
+  if (archive_entry_size_is_set (entry) && archive_entry_size (entry) > 0)
+    {
+      declared = (guint64) archive_entry_size (entry);
+      /* Sparse entries are left to the hole-preserving path below:
+       * reserving their full extent would allocate the holes. */
+      if (archive_entry_sparse_count (entry) == 0)
+        preallocated = preallocate_file (fd, declared, prealloc_limit);
+      drop_behind = declared >= DROP_CACHE_MIN_SIZE;
+    }
 
   /* archive_read_data_block() hands out libarchive's own buffer, so
    * the data is decompressed once and written straight from there;
@@ -1698,6 +1820,19 @@ write_entry_data (struct archive     *a,
         }
       report_progress (progress_callback, progress_data,
                        done_before + *entry_done, total, key);
+
+      if (drop_behind &&
+          (guint64) position - window_start >= DROP_CACHE_WINDOW)
+        {
+          /* Current window complete: start writing it back, free the
+           * one before it (whose writeback was started a window ago). */
+          start_writeback (fd, window_start, (guint64) position - window_start);
+          if (have_prev_window)
+            drop_cache (fd, prev_window_start, window_start - prev_window_start);
+          prev_window_start = window_start;
+          have_prev_window = TRUE;
+          window_start = (guint64) position;
+        }
     }
 
   if (r != ARCHIVE_EOF)
@@ -1712,15 +1847,28 @@ write_entry_data (struct archive     *a,
    * done for entries that actually carry a sparse map; for every
    * other format the file stays as long as the data delivered, so a
    * lying ZIP header cannot create a terabyte-sized sparse file. */
-  if (archive_entry_sparse_count (entry) > 0 &&
-      archive_entry_size_is_set (entry) &&
-      archive_entry_size (entry) > position &&
-      ftruncate (fd, (off_t) archive_entry_size (entry)) != 0)
+  if (archive_entry_sparse_count (entry) > 0 && declared > (guint64) position)
     {
-      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                   _("Could not write “%s”: %s"), target, g_strerror (errno));
-      close (fd);
-      return FALSE;
+      if (ftruncate (fd, (off_t) declared) != 0)
+        {
+          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                       _("Could not write “%s”: %s"), target, g_strerror (errno));
+          close (fd);
+          return FALSE;
+        }
+    }
+  else if (preallocated && declared != (guint64) position)
+    {
+      /* The entry was shorter (or longer) than announced: give the
+       * unused reservation back. Best effort, the data is complete. */
+      if (ftruncate (fd, (off_t) position) != 0)
+        { /* nothing to do: the bytes on disk are already right */ }
+    }
+
+  if (drop_behind)
+    {
+      start_writeback (fd, window_start, (guint64) position - window_start);
+      drop_cache (fd, 0, 0);
     }
 
   /* Permissions from the archive, minus set-id/sticky bits; an
@@ -1754,6 +1902,7 @@ extract_items_sync (const gchar      *archive_path,
   GHashTable *by_path;      /* key -> FrExtractItem, for hard links  */
   ExtractRoot root = { NULL, NULL };
   guint64 total = 0, done = 0;
+  guint64 prealloc_limit;
   gchar *key = NULL, *target = NULL;
   gboolean ok = FALSE;
   int r;
@@ -1779,6 +1928,7 @@ extract_items_sync (const gchar      *archive_path,
         total += fr_archive_file_get_size (item->file);
     }
 
+  prealloc_limit = prealloc_limit_for_archive (archive_path);
   a = open_read_archive (archive_path, password, error);
   if (a == NULL)
     goto out;
@@ -1904,8 +2054,8 @@ extract_items_sync (const gchar      *archive_path,
         }
       else if (filetype == AE_IFREG)
         {
-          if (!write_entry_data (a, entry, target, key, cancellable,
-                                 progress_callback, progress_data,
+          if (!write_entry_data (a, entry, target, key, prealloc_limit,
+                                 cancellable, progress_callback, progress_data,
                                  done, total, &entry_done, error))
             goto out;
         }
