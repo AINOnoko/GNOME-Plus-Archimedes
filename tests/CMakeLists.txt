@@ -13,6 +13,19 @@ if(ARCHIMEDES_SANITIZERS_ENABLED)
     ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
 endif()
 
+# End-to-end: the real binary in headless mode. Exercises the same
+# code paths as the GUI (worker pool, ZIP fast path, threaded xz,
+# traversal protection, cancellation) and must exit 0.
+add_test(NAME cli-self-test COMMAND archimedes --self-test)
+set_tests_properties(cli-self-test PROPERTIES
+  TIMEOUT 180
+  PASS_REGULAR_EXPRESSION "0 failed"
+  FAIL_REGULAR_EXPRESSION "\\[FAIL\\]")
+if(ARCHIMEDES_SANITIZERS_ENABLED)
+  set_tests_properties(cli-self-test PROPERTIES
+    ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1")
+endif()
+
 # Timing harness (not a test): bench-extract ARCHIVE DEST [REPEAT]
 add_executable(bench-extract EXCLUDE_FROM_ALL bench-extract.c)
 target_link_libraries(bench-extract PRIVATE archimedes-core)

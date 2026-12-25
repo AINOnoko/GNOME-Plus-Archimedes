@@ -9,6 +9,12 @@ test('archive-roundtrip', test_archive,
   timeout : 120,
 )
 
+# End-to-end: the real binary in headless mode (no display needed).
+test('cli-self-test', archimedes_exe,
+  args : ['--self-test'],
+  timeout : 180,
+)
+
 # Timing harnesses (not tests).
 executable('bench-extract', files('bench-extract.c'),
   dependencies : [archimedes_core_dep],

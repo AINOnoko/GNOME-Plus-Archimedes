@@ -49,6 +49,16 @@ backend. Application ID: `org.gnome.Archimedes`.
 - **Encryption**: ZIP and 7z with AES-256; the password is asked when
   extracting and testing an encrypted archive.
 - **Integrity check** (`Test`) and an archive **Properties** dialog.
+- **Built-in benchmark** (`Alt+B`, or `archimedes --benchmark` in a
+  terminal): a WinRAR-style performance test of the real code paths —
+  ZIP compress/extract (1 thread vs the worker pool), in-place ZIP
+  editing, multi-threaded tar.xz and tar.zst — with a per-stage MB/s
+  table, a build summary (target architecture, zlib-ng, threaded
+  liblzma, ZIP fast path) and a single overall score; the report can be
+  copied as Markdown. `archimedes --self-test` runs the backend
+  integrity checks headlessly (CI/SSH friendly).
+
+  ![Benchmark dialog](docs/benchmark-dialog.png)
 - **Drag-and-drop both ways**: files can be dropped into the app window,
   and dragged from an archive into a file manager (Nautilus etc.) — files
   are extracted to a temporary folder and passed as a standard URI list.
@@ -140,7 +150,16 @@ meson install -C build
 ```sh
 archimedes                 # start screen with recent archives
 archimedes archive.zip     # open a specific archive
+archimedes --self-test     # headless backend checks, [PASS]/[FAIL] lines, exit 0/1
+archimedes --benchmark     # headless performance test, table + score
+archimedes --benchmark-json > report.json   # same, machine-readable
 ```
+
+The three headless modes run before GTK is initialised, so they work
+over SSH and in CI containers without a display. `Ctrl+C` stops a
+running benchmark/self-test cleanly (the temporary directory is removed).
+Inside the application the benchmark lives in the main menu
+(**Benchmark**, `Alt+B`).
 
 The application also appears in the applications menu (the
 `org.gnome.Archimedes.desktop` file) and supports the "New Archive" action.
@@ -148,10 +167,12 @@ The application also appears in the applications menu (the
 ## Project structure
 
 ```
-src/        C source code (window, operations, dialogs, libarchive backend)
+src/        C source code: GTK window, operations, dialogs, benchmark dialog;
+            libarchimedes-core (fr-archive*, fr-xz-reader, fr-zip-edit,
+            fr-selftest, fr-benchmark, fr-workload) shared with the tests
 data/       GSettings schema, .desktop, metainfo, icons
 po/         gettext translations: ar, es, fr, ru, zh_CN
-tests/      headless backend roundtrip test
+tests/      headless tests: archive-roundtrip, cli-self-test; timing harnesses
 docs/       screenshots for the README
 cmake/      CMake modules (arch flags, optimisation profiles, GNOME helpers, toolchains)
 scripts/    build.sh / install.sh — one-command CMake build and install

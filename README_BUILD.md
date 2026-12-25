@@ -223,9 +223,55 @@ works on a fresh copy each run).
 `ctest` runs `archive-roundtrip` (`tests/test-archive.c` against the
 libarchive backend, 120 s timeout; in sanitizer builds LeakSanitizer is
 on and the test must stay leak-free — `TEST_KEEP=1` keeps its temporary
-directory), `gsettings-schema-valid`
-(`glib-compile-schemas --strict --dry-run`) and, when `desktop-file-validate`
-is installed, `desktop-file-valid`.
+directory), `cli-self-test` (`archimedes --self-test`, see below),
+`gsettings-schema-valid` (`glib-compile-schemas --strict --dry-run`) and,
+when `desktop-file-validate` is installed, `desktop-file-valid`. The
+Meson build registers the same `archive-roundtrip` and `cli-self-test`.
+
+Both test executables link `libarchimedes-core.a` (`src/fr-archive*`,
+`fr-xz-reader`, `fr-zip-edit`, `fr-workload`, `fr-selftest`,
+`fr-benchmark`) — the non-GUI half of the application, built once and
+shared with the `archimedes` binary.
+
+### Self-test and benchmark (`--self-test`, `--benchmark`, `--benchmark-json`, `Alt+B`)
+
+The headless modes are handled in `main()` before GTK is initialised, so
+they need neither a display nor a session bus:
+
+```bash
+build/<preset>/src/archimedes --self-test        # exit 0 only when every check passed
+build/<preset>/src/archimedes --benchmark        # live progress on stderr, table on stdout
+build/<preset>/src/archimedes --benchmark-json   # JSON report only (C locale)
+```
+
+`--self-test` creates `archimedes-selftest-XXXXXX` under `$TMPDIR` (always
+removed, also on failure or `Ctrl+C`) and checks: a deterministic data set;
+ZIP create + extraction through the worker pool with SHA-256
+verification; the ZIP fast path (in-place append, raw-copy delete and
+rename, EOCD comment); a multi-block `.tar.xz` through the threaded
+decoder (skipped when liblzma < 5.8.1); `.tar.zst`; path-traversal
+protection (`../` entry and a symlink escape in a crafted ZIP); and
+GCancellable (extract/append/test stop with `G_IO_ERROR_CANCELLED`
+leaving the archive byte-identical). Output is one `[PASS]`/`[FAIL]`/`[SKIP]`
+line per check.
+
+`--benchmark` generates a 32 MiB data set (20 MiB prose + 12 MiB random
+bytes, identical on every machine) and times, in MB/s of uncompressed
+data: ZIP Deflate compress; ZIP extract with 1 thread and with the
+worker pool; ZIP fast-path add and delete; tar.xz compress with all
+cores (`threads=0`) and extract with 1 thread vs the threaded decoder;
+tar.zst compress and extract. The header lists `ARCHIMEDES_TARGET_ARCH`,
+CPU count, libarchive/zlib (with a zlib-ng marker)/liblzma versions and
+the ZIP fast-path status. The **score** is the geometric mean of the
+scored stages × 10, so a single fast stage cannot mask a slow one;
+compare scores only between runs of the same version. The same engine
+drives the **Benchmark** dialog in the application (`Alt+B`, main
+menu), which adds live progress bars, a Stop button and **Copy Report**
+(Markdown table on the clipboard).
+
+In sanitizer builds (`--profile debug --sanitizers`) both
+`archimedes --self-test` and an interrupted `--benchmark` are expected to
+report no leaks.
 
 ### Translation maintenance
 
@@ -307,6 +353,7 @@ build/<preset>/
 ├── data/org.gnome.Archimedes.metainfo.xml   translated when gettext has ITS rules
 ├── data/gschemas.compiled         for running from the tree: GSETTINGS_SCHEMA_DIR=build/<preset>/data
 ├── po/<lang>/LC_MESSAGES/archimedes.mo
+├── src/libarchimedes-core.a       backend + self-test + benchmark (shared with tests)
 ├── tests/test-archive
 ├── compile_commands.json          for clangd / IDEs
 └── install_manifest.txt           after cmake --install (used by uninstall)
@@ -333,5 +380,7 @@ Installed files (prefix `P`): `P/bin/archimedes`,
   (`gcc-multilib`) and the i386 development packages.
 * **LTO shown as OFF in Release** — the compiler's LTO plugin is missing
   (`CheckIPOSupported` failed); the build still works, just without IPO.
-* The GTK app needs a display; `ctest` only runs the headless backend test,
-  so a CI container without Wayland/X11 is fine.
+* The GTK app needs a display; `ctest` only runs headless tests
+  (`archive-roundtrip`, `cli-self-test` — the latter is the real binary
+  in `--self-test` mode, which returns before GTK is initialised), so a
+  CI container without Wayland/X11 is fine.
