@@ -350,7 +350,7 @@ static void run_sparse_checks (const gchar *root) {
     fseek(fp, 1 << 20, SEEK_SET); fwrite(data, 1, sizeof data, fp);
     fseek(fp, (2 << 20) + 4096, SEEK_SET); fwrite(data, 1, sizeof data, fp);
     fclose(fp);
-    truncate(src, (3 << 20) + 8192);
+    if (truncate(src, (3 << 20) + 8192) != 0) { printf("skip: sparse checks (truncate failed)\n"); goto done; }
   }
   {
     gchar *argv[] = { tar_prog, "--sparse", "-cf", tar_path, "-C", src_dir, "holes.bin", NULL };

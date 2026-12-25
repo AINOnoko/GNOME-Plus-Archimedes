@@ -1121,33 +1121,33 @@ load_archive_sync (const gchar  *path,
   for (GList *l = files; l != NULL; l = l->next)
     {
       FrArchiveFile *file = l->data;
-      gchar *path = fr_archive_file_get_parent_path (file);
+      gchar *dir_path = fr_archive_file_get_parent_path (file);
 
-      while (path != NULL && path[0] != '\0')
+      while (dir_path != NULL && dir_path[0] != '\0')
         {
-          if (g_hash_table_contains (seen, path))
+          if (g_hash_table_contains (seen, dir_path))
             break;
           synthesized = g_list_prepend (
             synthesized,
-            fr_archive_file_new (path, 0, 0,
+            fr_archive_file_new (dir_path, 0, 0,
                                  fr_archive_file_get_modified (file),
                                  TRUE, FALSE, NULL, 0040755, NULL, NULL));
-          g_hash_table_add (seen, g_strdup (path));
+          g_hash_table_add (seen, g_strdup (dir_path));
 
-          gchar *parent = g_strrstr (path, "/");
+          gchar *parent = g_strrstr (dir_path, "/");
           if (parent == NULL)
             {
-              g_free (path);
-              path = NULL;
+              g_free (dir_path);
+              dir_path = NULL;
             }
           else
             {
-              gchar *next = g_strndup (path, parent - path);
-              g_free (path);
-              path = next;
+              gchar *next = g_strndup (dir_path, parent - dir_path);
+              g_free (dir_path);
+              dir_path = next;
             }
         }
-      g_free (path);
+      g_free (dir_path);
     }
 
   files = g_list_concat (synthesized, files);
