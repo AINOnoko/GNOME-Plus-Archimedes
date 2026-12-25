@@ -9,6 +9,8 @@ add_library(archimedes_backend OBJECT
   fr-archive.c
   fr-archive-file.c
 )
+# Large-file support on 32-bit targets (meson adds this by default).
+target_compile_definitions(archimedes_backend PUBLIC _FILE_OFFSET_BITS=64)
 target_include_directories(archimedes_backend PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CMAKE_CURRENT_BINARY_DIR}"

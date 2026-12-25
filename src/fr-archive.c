@@ -1723,6 +1723,71 @@ drop_cache (int fd, guint64 offset, guint64 len)
 #endif
 }
 
+/* --- Progress sink -------------------------------------------------
+ *
+ * One counter shared by every thread of an extraction. Workers add
+ * the bytes they wrote with an atomic add; the user callback is only
+ * invoked when at least PROGRESS_MIN_INTERVAL_US have passed since the
+ * previous invocation (claimed with a compare-and-swap, so of two
+ * workers racing for the same slot exactly one reports). The window
+ * applies its own 30 Hz limit on top, this one just keeps N workers
+ * from hammering its mutex thousands of times per second. */
+#define PROGRESS_MIN_INTERVAL_US (G_USEC_PER_SEC / 30)
+
+typedef struct
+{
+  FrProgressCallback callback;
+  gpointer           user_data;
+  guint64            total;
+  gint64             done;            /* atomic */
+  gint64             last_report_us;  /* atomic */
+} ProgressSink;
+
+static void
+progress_sink_init (ProgressSink      *sink,
+                    FrProgressCallback callback,
+                    gpointer           user_data,
+                    guint64            total)
+{
+  sink->callback = callback;
+  sink->user_data = user_data;
+  sink->total = total;
+  sink->done = 0;
+  sink->last_report_us = 0;
+}
+
+static void
+progress_sink_add (ProgressSink *sink, guint64 bytes, const gchar *key)
+{
+  gint64 done, now, last;
+
+  if (sink->callback == NULL)
+    {
+      if (bytes != 0)
+        __atomic_add_fetch (&sink->done, (gint64) bytes, __ATOMIC_RELAXED);
+      return;
+    }
+  done = bytes != 0
+       ? __atomic_add_fetch (&sink->done, (gint64) bytes, __ATOMIC_RELAXED)
+       : __atomic_load_n (&sink->done, __ATOMIC_RELAXED);
+  now = g_get_monotonic_time ();
+  last = __atomic_load_n (&sink->last_report_us, __ATOMIC_RELAXED);
+  if (now - last < PROGRESS_MIN_INTERVAL_US)
+    return;
+  if (!__atomic_compare_exchange_n (&sink->last_report_us, &last, now, FALSE,
+                                    __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+    return;
+  report_progress (sink->callback, sink->user_data, (guint64) done,
+                   sink->total, key);
+}
+
+static void
+progress_sink_finish (ProgressSink *sink)
+{
+  report_progress (sink->callback, sink->user_data, sink->total, sink->total,
+                   NULL);
+}
+
 static gboolean
 write_entry_data (struct archive     *a,
                   struct archive_entry *entry,
@@ -1730,11 +1795,7 @@ write_entry_data (struct archive     *a,
                   const gchar        *key,
                   guint64             prealloc_limit,
                   GCancellable       *cancellable,
-                  FrProgressCallback  progress_callback,
-                  gpointer            progress_data,
-                  guint64             done_before,
-                  guint64             total,
-                  guint64            *entry_done,
+                  ProgressSink       *sink,
                   GError            **error)
 {
   mode_t perm = archive_entry_perm (entry) & 0777;
@@ -1781,6 +1842,7 @@ write_entry_data (struct archive     *a,
          == ARCHIVE_OK)
     {
       const char *p = block;
+      guint64 block_written = 0;
 
       if (check_cancelled (cancellable, error))
         {
@@ -1816,10 +1878,9 @@ write_entry_data (struct archive     *a,
           p += written;
           size -= (size_t) written;
           position += written;
-          *entry_done += (guint64) written;
+          block_written += (guint64) written;
         }
-      report_progress (progress_callback, progress_data,
-                       done_before + *entry_done, total, key);
+      progress_sink_add (sink, block_written, key);
 
       if (drop_behind &&
           (guint64) position - window_start >= DROP_CACHE_WINDOW)
@@ -1886,6 +1947,1507 @@ write_entry_data (struct archive     *a,
   return TRUE;
 }
 
+/* --- Shared extraction state ----------------------------------------- */
+
+typedef struct
+{
+  const gchar  *archive_path;
+  const gchar  *password;
+  ExtractRoot   root;
+  GHashTable   *targets;        /* key -> target path (borrowed from items) */
+  GHashTable   *by_path;        /* key -> FrExtractItem, for hard links      */
+  guint64       prealloc_limit;
+  ProgressSink  sink;
+} ExtractCtx;
+
+/* Create a directory entry's target and make sure it really ended up
+ * below the destination (a pre-existing symlink at that path would
+ * have redirected the mkdir). */
+static gboolean
+make_directory_target (const ExtractCtx *ctx,
+                       const gchar      *target,
+                       const gchar      *key,
+                       GError          **error)
+{
+  gchar *real;
+
+  if (g_mkdir_with_parents (target, 0755) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not create the folder “%s”: %s"),
+                   target, g_strerror (errno));
+      return FALSE;
+    }
+  real = resolve_real_path (target);
+  if (real == NULL || !path_is_inside (real, ctx->root.root_real))
+    {
+      g_free (real);
+      set_escape_error (error, key);
+      return FALSE;
+    }
+  g_free (real);
+  return TRUE;
+}
+
+/* Materialize one archive entry whose key was matched to `target_path`.
+ * All the containment checks live here and in prepare_target(); the
+ * parallel path calls the very same functions from its workers.
+ *
+ * `allow_regular` FALSE makes regular files a no-op (the post-pass of
+ * a parallel extraction, where the workers already wrote them). */
+static gboolean
+extract_entry (ExtractCtx           *ctx,
+               struct archive       *a,
+               struct archive_entry *entry,
+               const gchar          *key,
+               const gchar          *target_path,
+               gboolean              allow_regular,
+               GCancellable         *cancellable,
+               GError              **error)
+{
+  const gchar *hardlink;
+  mode_t filetype;
+  gchar *target;
+  gboolean ok = FALSE;
+
+  filetype = archive_entry_filetype (entry);
+  hardlink = archive_entry_hardlink_utf8 (entry);
+  if (hardlink == NULL)
+    hardlink = archive_entry_hardlink (entry);
+
+  if (filetype == AE_IFREG && !(hardlink != NULL && archive_entry_size (entry) == 0)
+      && !allow_regular)
+    return TRUE;
+
+  target = prepare_target (&ctx->root, target_path, key, error);
+  if (target == NULL)
+    return FALSE;
+
+  if (filetype == AE_IFDIR)
+    {
+      if (!make_directory_target (ctx, target, key, error))
+        goto out;
+    }
+  else if (filetype == AE_IFLNK)
+    {
+      const gchar *link_target = archive_entry_symlink_utf8 (entry);
+
+      if (link_target == NULL)
+        link_target = archive_entry_symlink (entry);
+      if (link_target == NULL || link_target[0] == '\0')
+        {
+          g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
+                       _("Could not create link “%s”"), key);
+          goto out;
+        }
+      /* Replace whatever is there (a file or a stale link). */
+      g_unlink (target);
+      if (symlink (link_target, target) != 0)
+        {
+          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                       _("Could not create link “%s”: %s"),
+                       key, g_strerror (errno));
+          goto out;
+        }
+    }
+  else if (hardlink != NULL && archive_entry_size (entry) == 0)
+    {
+      /* tar hard links carry no data: link to the already
+       * extracted original, which must be part of this run. */
+      gchar *source_key = normalized_entry_path (hardlink);
+      FrExtractItem *source_item = NULL;
+      gchar *source_canonical;
+      gboolean inside;
+
+      if (source_key != NULL)
+        source_item = g_hash_table_lookup (ctx->by_path, source_key);
+      g_free (source_key);
+
+      if (source_item == NULL)
+        {
+          g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
+                       _("“%s” is a hard link to “%s”, which is not "
+                         "being extracted"), key, hardlink);
+          goto out;
+        }
+      /* The link source must live inside the destination too;
+       * otherwise an archive could pull arbitrary files in. */
+      source_canonical = g_canonicalize_filename (source_item->target_path,
+                                                  ctx->root.root_lexical);
+      inside = path_is_inside (source_canonical, ctx->root.root_lexical);
+      g_free (source_canonical);
+      if (!inside)
+        {
+          set_escape_error (error, key);
+          goto out;
+        }
+      g_unlink (target);
+      if (link (source_item->target_path, target) != 0)
+        {
+          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                       _("Could not create link “%s”: %s"),
+                       key, g_strerror (errno));
+          goto out;
+        }
+    }
+  else if (filetype == AE_IFREG)
+    {
+      if (!write_entry_data (a, entry, target, key, ctx->prealloc_limit,
+                             cancellable, &ctx->sink, error))
+        goto out;
+    }
+  else
+    {
+      /* Devices, FIFOs, sockets: never materialize those from
+       * untrusted input. */
+      ok = TRUE;
+      goto out;
+    }
+
+  restore_mtime (target, entry);
+  progress_sink_add (&ctx->sink, 0, key);
+  ok = TRUE;
+
+out:
+  g_free (target);
+  return ok;
+}
+
+static gboolean
+extract_ctx_init (ExtractCtx        *ctx,
+                  const gchar       *archive_path,
+                  const gchar       *password,
+                  const gchar       *destination,
+                  GPtrArray         *items,
+                  FrProgressCallback progress_callback,
+                  gpointer           progress_data,
+                  GError           **error)
+{
+  guint64 total = 0;
+
+  memset (ctx, 0, sizeof *ctx);
+  if (!extract_root_init (&ctx->root, destination, error))
+    return FALSE;
+  ctx->archive_path = archive_path;
+  ctx->password = password;
+  ctx->targets = g_hash_table_new (g_str_hash, g_str_equal);
+  ctx->by_path = g_hash_table_new (g_str_hash, g_str_equal);
+  for (guint i = 0; i < items->len; i++)
+    {
+      FrExtractItem *item = g_ptr_array_index (items, i);
+
+      if (item->target_path == NULL)
+        continue;
+      g_hash_table_insert (ctx->targets,
+                           (gpointer) fr_archive_file_get_full_path (item->file),
+                           item->target_path);
+      g_hash_table_insert (ctx->by_path,
+                           (gpointer) fr_archive_file_get_full_path (item->file),
+                           item);
+      if (!fr_archive_file_get_is_directory (item->file))
+        total += fr_archive_file_get_size (item->file);
+    }
+  ctx->prealloc_limit = prealloc_limit_for_archive (archive_path);
+  progress_sink_init (&ctx->sink, progress_callback, progress_data, total);
+  return TRUE;
+}
+
+static void
+extract_ctx_clear (ExtractCtx *ctx)
+{
+  g_clear_pointer (&ctx->targets, g_hash_table_destroy);
+  g_clear_pointer (&ctx->by_path, g_hash_table_destroy);
+  extract_root_clear (&ctx->root);
+}
+
+/* --- Sequential extraction --------------------------------------- */
+
+/* One pass over the archive in entry order. `only` restricts the pass
+ * to the keys of that table (the post-pass of a parallel run); NULL
+ * means every key in ctx->targets. */
+static gboolean
+extract_sequential (ExtractCtx   *ctx,
+                    GHashTable   *only,
+                    gboolean      allow_regular,
+                    GCancellable *cancellable,
+                    GError      **error)
+{
+  struct archive *a;
+  struct archive_entry *entry;
+  GHashTable *wanted = only != NULL ? only : ctx->targets;
+  gchar *key = NULL;
+  gboolean ok = FALSE;
+  int r;
+
+  if (g_hash_table_size (wanted) == 0)
+    return TRUE;
+
+  a = open_read_archive (ctx->archive_path, ctx->password, error);
+  if (a == NULL)
+    return FALSE;
+
+  while ((r = archive_read_next_header (a, &entry)) == ARCHIVE_OK)
+    {
+      const gchar *pathname = archive_entry_pathname_utf8 (entry);
+      const gchar *target_path;
+
+      if (check_cancelled (cancellable, error))
+        goto out;
+
+      if (pathname == NULL)
+        pathname = archive_entry_pathname (entry);
+      key = normalized_entry_path (pathname);
+      if (key == NULL)
+        continue;
+      if (!g_hash_table_contains (wanted, key))
+        {
+          g_clear_pointer (&key, g_free);
+          continue;
+        }
+      target_path = g_hash_table_lookup (ctx->targets, key);
+      /* Each entry is extracted once even if the archive repeats
+       * the path (duplicates are hidden by the loader). */
+      g_hash_table_remove (wanted, key);
+      if (wanted != ctx->targets)
+        g_hash_table_remove (ctx->targets, key);
+
+      if (!extract_entry (ctx, a, entry, key, target_path, allow_regular,
+                          cancellable, error))
+        goto out;
+      g_clear_pointer (&key, g_free);
+
+      if (g_hash_table_size (wanted) == 0)
+        break;              /* nothing left to look for */
+    }
+
+  if (r != ARCHIVE_EOF && r != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, a, _("Error while extracting the archive"));
+      goto out;
+    }
+  ok = TRUE;
+
+out:
+  g_free (key);
+  archive_read_free (a);
+  return ok;
+}
+
+/* --- 7z: solid or not? --------------------------------------------
+ *
+ * libarchive does not say whether a 7z archive is solid, yet that is
+ * the one thing that decides whether per-entry parallel extraction
+ * makes sense: in a solid archive every file after the first lives in
+ * the same LZMA stream, and a worker that wants file k has to decode
+ * files 0..k-1 first — N workers would do N times the work. So the
+ * archive header is read directly: a 7z archive is solid when any of
+ * its "folders" (compressed streams) holds more than one file.
+ *
+ * Supported: plain headers (kHeader) and compressed headers
+ * (kEncodedHeader with a single LZMA, LZMA2 or copy coder), which are
+ * decoded through libarchive's raw reader plus its .lzma / .xz
+ * filters. Anything else (encrypted headers, filter chains, odd
+ * layouts) is reported as "unknown" and the caller stays sequential,
+ * which is always correct. */
+
+typedef enum
+{
+  SEVENZIP_UNKNOWN,
+  SEVENZIP_SOLID,
+  SEVENZIP_NOT_SOLID
+} SevenZipSolidity;
+
+typedef struct
+{
+  const guint8 *p;
+  const guint8 *end;
+  gboolean      error;
+} SzReader;
+
+#define SZ_HEADER_MAX   (64u << 20)   /* packed or unpacked header, cap */
+
+enum
+{
+  SZ_END = 0x00, SZ_HEADER = 0x01, SZ_ARCHIVE_PROPS = 0x02,
+  SZ_ADDITIONAL_STREAMS = 0x03, SZ_MAIN_STREAMS = 0x04, SZ_FILES = 0x05,
+  SZ_PACK_INFO = 0x06, SZ_UNPACK_INFO = 0x07, SZ_SUBSTREAMS_INFO = 0x08,
+  SZ_SIZE = 0x09, SZ_CRC = 0x0A, SZ_FOLDER = 0x0B, SZ_CODERS_UNPACK_SIZE = 0x0C,
+  SZ_NUM_UNPACK_STREAM = 0x0D, SZ_ENCODED_HEADER = 0x17
+};
+
+static guint8
+sz_byte (SzReader *r)
+{
+  if (r->p >= r->end)
+    {
+      r->error = TRUE;
+      return 0;
+    }
+  return *r->p++;
+}
+
+static void
+sz_skip (SzReader *r, guint64 n)
+{
+  if (n > (guint64) (r->end - r->p))
+    {
+      r->error = TRUE;
+      r->p = r->end;
+      return;
+    }
+  r->p += n;
+}
+
+/* 7z "NUMBER": the count of leading one bits of the first byte is
+ * the number of extra little-endian bytes that follow. */
+static guint64
+sz_number (SzReader *r)
+{
+  guint8 first = sz_byte (r);
+  guint8 mask = 0x80;
+  guint64 value = 0;
+  guint i;
+
+  for (i = 0; i < 8; i++)
+    {
+      if ((first & mask) == 0)
+        {
+          guint64 high = first & (mask - 1);
+          value |= high << (8 * i);
+          return value;
+        }
+      value |= (guint64) sz_byte (r) << (8 * i);
+      mask >>= 1;
+    }
+  return value;
+}
+
+static guint64
+sz_le64 (const guint8 *p)
+{
+  guint64 v = 0;
+
+  for (int i = 7; i >= 0; i--)
+    v = (v << 8) | p[i];
+  return v;
+}
+
+/* Digests: a "all defined" byte, else a bit vector, then one CRC per
+ * defined item. */
+static void
+sz_skip_digests (SzReader *r, guint64 n)
+{
+  guint8 all_defined = sz_byte (r);
+  guint64 defined = n;
+
+  if (!all_defined)
+    {
+      guint64 bytes = (n + 7) / 8;
+      guint64 i;
+
+      defined = 0;
+      for (i = 0; i < bytes && !r->error; i++)
+        {
+          guint8 b = sz_byte (r);
+
+          for (int bit = 0; bit < 8; bit++)
+            if (b & (0x80 >> bit))
+              defined++;
+        }
+    }
+  sz_skip (r, defined * 4);
+}
+
+typedef struct
+{
+  guint64  num_folders;
+  gboolean multi_stream_folder;   /* some folder holds > 1 file      */
+  guint64  max_dict_size;         /* largest LZMA/LZMA2 dictionary   */
+  /* The single coder of an encoded header, when that is being parsed */
+  guint8   coder_id[16];
+  guint    coder_id_len;
+  guint8   coder_props[32];
+  guint    coder_props_len;
+  guint64  pack_pos;
+  guint64  pack_size;
+  guint64  unpack_size;
+} SzStreams;
+
+static void
+sz_note_dict (SzStreams *s, const guint8 *id, guint id_len,
+              const guint8 *props, guint props_len)
+{
+  guint64 dict = 0;
+
+  if (id_len == 3 && id[0] == 0x03 && id[1] == 0x01 && id[2] == 0x01 &&
+      props_len >= 5)
+    dict = (guint64) props[1] | ((guint64) props[2] << 8) |
+           ((guint64) props[3] << 16) | ((guint64) props[4] << 24);
+  else if (id_len == 1 && id[0] == 0x21 && props_len >= 1)
+    {
+      guint8 p = props[0];
+
+      if (p > 40)
+        dict = 0;
+      else if (p == 40)
+        dict = 0xFFFFFFFFu;
+      else
+        dict = (guint64) (2 | (p & 1)) << (p / 2 + 11);
+    }
+  if (dict > s->max_dict_size)
+    s->max_dict_size = dict;
+}
+
+/* Returns the number of output streams of the folder (0 on error). */
+static guint64
+sz_parse_folder (SzReader *r, SzStreams *s, gboolean record_coder)
+{
+  guint64 num_coders = sz_number (r);
+  guint64 out_total = 0, in_total = 0;
+  guint64 i;
+
+  if (num_coders == 0 || num_coders > 64)
+    {
+      r->error = TRUE;
+      return 0;
+    }
+  for (i = 0; i < num_coders && !r->error; i++)
+    {
+      guint8 flags = sz_byte (r);
+      guint id_len = flags & 0x0F;
+      gboolean complex = (flags & 0x10) != 0;
+      gboolean has_props = (flags & 0x20) != 0;
+      guint8 id[16];
+      guint64 num_in = 1, num_out = 1, props_len = 0;
+      const guint8 *props = NULL;
+
+      if (flags & 0x80)
+        {
+          r->error = TRUE;          /* "alternative methods", never used */
+          return 0;
+        }
+      for (guint k = 0; k < id_len; k++)
+        id[k] = sz_byte (r);
+      if (complex)
+        {
+          num_in = sz_number (r);
+          num_out = sz_number (r);
+        }
+      if (has_props)
+        {
+          props_len = sz_number (r);
+          props = r->p;
+          sz_skip (r, props_len);
+        }
+      if (r->error)
+        return 0;
+      in_total += num_in;
+      out_total += num_out;
+      sz_note_dict (s, id, id_len, props, (guint) MIN (props_len, 32));
+      if (record_coder && i == 0)
+        {
+          s->coder_id_len = id_len;
+          memcpy (s->coder_id, id, id_len);
+          s->coder_props_len = (guint) MIN (props_len, sizeof s->coder_props);
+          if (props != NULL)
+            memcpy (s->coder_props, props, s->coder_props_len);
+          if (num_coders != 1 || complex)
+            s->coder_id_len = 0;   /* chains are not decoded here */
+        }
+    }
+  if (out_total == 0)
+    {
+      r->error = TRUE;
+      return 0;
+    }
+  if (record_coder && out_total != 1)
+    s->coder_id_len = 0;
+  for (i = 0; i + 1 < out_total && !r->error; i++)
+    {
+      sz_number (r);                /* bind pair: in index  */
+      sz_number (r);                /*            out index */
+    }
+  if (in_total > out_total - 1)
+    {
+      guint64 packed = in_total - (out_total - 1);
+
+      if (packed > 1)
+        for (i = 0; i < packed && !r->error; i++)
+          sz_number (r);
+    }
+  return r->error ? 0 : out_total;
+}
+
+/* StreamsInfo: PackInfo, UnpackInfo (folders), SubStreamsInfo. Stops
+ * as soon as the per-folder stream counts are known. */
+static void
+sz_parse_streams (SzReader *r, SzStreams *s, gboolean record_coder)
+{
+  guint64 *out_counts = NULL;      /* output streams per folder */
+  guint64 i;
+
+  s->num_folders = 0;
+  for (;;)
+    {
+      guint8 id = sz_byte (r);
+
+      if (r->error)
+        break;
+      if (id == SZ_END)
+        break;
+      else if (id == SZ_PACK_INFO)
+        {
+          guint64 num_pack;
+
+          s->pack_pos = sz_number (r);
+          num_pack = sz_number (r);
+          if (num_pack > 1u << 24)
+            {
+              r->error = TRUE;
+              break;
+            }
+          for (;;)
+            {
+              guint8 sub = sz_byte (r);
+
+              if (r->error || sub == SZ_END)
+                break;
+              if (sub == SZ_SIZE)
+                {
+                  for (i = 0; i < num_pack && !r->error; i++)
+                    {
+                      guint64 size = sz_number (r);
+
+                      if (i == 0)
+                        s->pack_size = size;
+                    }
+                }
+              else if (sub == SZ_CRC)
+                sz_skip_digests (r, num_pack);
+              else
+                {
+                  r->error = TRUE;
+                  break;
+                }
+            }
+        }
+      else if (id == SZ_UNPACK_INFO)
+        {
+          if (sz_byte (r) != SZ_FOLDER)
+            {
+              r->error = TRUE;
+              break;
+            }
+          s->num_folders = sz_number (r);
+          if (s->num_folders > 1u << 24 || sz_byte (r) != 0 /* external */)
+            {
+              r->error = TRUE;
+              break;
+            }
+          out_counts = g_new0 (guint64, s->num_folders);
+          for (i = 0; i < s->num_folders && !r->error; i++)
+            out_counts[i] = sz_parse_folder (r, s, record_coder && i == 0);
+          /* One unpack size per output stream of every folder. */
+          if (sz_byte (r) != SZ_CODERS_UNPACK_SIZE)
+            {
+              r->error = TRUE;
+              break;
+            }
+          for (i = 0; i < s->num_folders && !r->error; i++)
+            for (guint64 o = 0; o < out_counts[i] && !r->error; o++)
+              {
+                guint64 size = sz_number (r);
+
+                if (i == 0 && o == 0)
+                  s->unpack_size = size;
+              }
+          for (;;)
+            {
+              guint8 sub = sz_byte (r);
+
+              if (r->error || sub == SZ_END)
+                break;
+              if (sub == SZ_CRC)
+                sz_skip_digests (r, s->num_folders);
+              else
+                {
+                  r->error = TRUE;
+                  break;
+                }
+            }
+        }
+      else if (id == SZ_SUBSTREAMS_INFO)
+        {
+          guint8 sub = sz_byte (r);
+
+          if (sub == SZ_NUM_UNPACK_STREAM)
+            {
+              for (i = 0; i < s->num_folders && !r->error; i++)
+                if (sz_number (r) > 1)
+                  s->multi_stream_folder = TRUE;
+            }
+          /* Everything after this point (sizes, CRCs, file list) is
+           * irrelevant to the question asked. */
+          break;
+        }
+      else
+        {
+          r->error = TRUE;
+          break;
+        }
+    }
+  g_free (out_counts);
+}
+
+/* Parse a plain header (starting with kHeader) up to the main
+ * streams; fills `s`. */
+static gboolean
+sz_parse_header (const guint8 *buf, gsize len, SzStreams *s)
+{
+  SzReader r = { buf, buf + len, FALSE };
+
+  if (sz_byte (&r) != SZ_HEADER)
+    return FALSE;
+  for (;;)
+    {
+      guint8 id = sz_byte (&r);
+
+      if (r.error)
+        return FALSE;
+      if (id == SZ_ARCHIVE_PROPS)
+        {
+          for (;;)
+            {
+              guint64 type = sz_number (&r);
+
+              if (r.error || type == 0)
+                break;
+              sz_skip (&r, sz_number (&r));
+            }
+        }
+      else if (id == SZ_ADDITIONAL_STREAMS)
+        return FALSE;             /* exotic, not worth supporting */
+      else if (id == SZ_MAIN_STREAMS)
+        {
+          sz_parse_streams (&r, s, FALSE);
+          return !r.error;
+        }
+      else if (id == SZ_FILES || id == SZ_END)
+        {
+          /* No streams at all: only empty files/directories. */
+          s->num_folders = 0;
+          return TRUE;
+        }
+      else
+        return FALSE;
+    }
+}
+
+static gboolean
+sz_read_at (FILE *fp, guint64 offset, guint8 *buf, gsize len)
+{
+  if (offset > (guint64) G_MAXINT64)
+    return FALSE;
+  if (fseeko (fp, (off_t) offset, SEEK_SET) != 0)
+    return FALSE;
+  return fread (buf, 1, len, fp) == len;
+}
+
+/* Decode a kEncodedHeader payload compressed with a single LZMA coder
+ * by handing libarchive a synthesized .lzma stream (5 bytes of
+ * properties, 8 bytes of size, then the packed bytes). */
+static guint8 *
+sz_decode_lzma_header (const guint8 *packed,
+                       gsize         packed_len,
+                       const guint8 *props,
+                       guint64       unpack_size,
+                       gsize        *out_len)
+{
+  struct archive *a;
+  struct archive_entry *entry;
+  guint8 *stream, *out = NULL;
+  gsize stream_len = 13 + packed_len;
+  gsize got = 0;
+
+  stream = g_malloc (stream_len);
+  memcpy (stream, props, 5);
+  for (int i = 0; i < 8; i++)
+    stream[5 + i] = (guint8) (unpack_size >> (8 * i));
+  memcpy (stream + 13, packed, packed_len);
+
+  a = archive_read_new ();
+  archive_read_support_format_raw (a);
+  archive_read_support_filter_lzma (a);
+  if (archive_read_open_memory (a, stream, stream_len) == ARCHIVE_OK &&
+      archive_read_next_header (a, &entry) == ARCHIVE_OK)
+    {
+      out = g_malloc (unpack_size);
+      while (got < unpack_size)
+        {
+          la_ssize_t n = archive_read_data (a, out + got, unpack_size - got);
+
+          if (n <= 0)
+            break;
+          got += (gsize) n;
+        }
+      if (got != unpack_size)
+        g_clear_pointer (&out, g_free);
+    }
+  archive_read_free (a);
+  g_free (stream);
+  *out_len = got;
+  return out;
+}
+
+/* Decode a kEncodedHeader payload compressed with a single LZMA2
+ * coder (what 7-Zip >= 9.x and libarchive's writer emit by default).
+ * libarchive has no raw LZMA2 filter, but the LZMA2 chunk stream in a
+ * 7z folder is byte-for-byte what sits inside an .xz block, so the
+ * payload is wrapped into a minimal single-block .xz container (no
+ * check, one index record) and decoded through the xz filter. */
+static guint32
+sz_crc32 (guint32 crc, const guint8 *buf, gsize len)
+{
+  crc = ~crc;
+  for (gsize i = 0; i < len; i++)
+    {
+      crc ^= buf[i];
+      for (int k = 0; k < 8; k++)
+        crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+  return ~crc;
+}
+
+static void
+sz_put_le32 (GByteArray *b, guint32 v)
+{
+  guint8 x[4] = { v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, v >> 24 };
+
+  g_byte_array_append (b, x, 4);
+}
+
+static void
+sz_put_varint (GByteArray *b, guint64 v)
+{
+  guint8 x;
+
+  do
+    {
+      x = (guint8) (v & 0x7F);
+      v >>= 7;
+      if (v != 0)
+        x |= 0x80;
+      g_byte_array_append (b, &x, 1);
+    }
+  while (v != 0);
+}
+
+static void
+sz_pad4 (GByteArray *b, guint from)
+{
+  static const guint8 zero[4] = { 0 };
+  guint rem = (b->len - from) % 4;
+
+  if (rem != 0)
+    g_byte_array_append (b, zero, 4 - rem);
+}
+
+static guint8 *
+sz_decode_lzma2_header (const guint8 *packed,
+                        gsize         packed_len,
+                        guint8        dict_prop,
+                        guint64       unpack_size,
+                        gsize        *out_len)
+{
+  static const guint8 magic[6] = { 0xFD, '7', 'z', 'X', 'Z', 0x00 };
+  static const guint8 footer_magic[2] = { 'Y', 'Z' };
+  static const guint8 flags[2] = { 0x00, 0x00 };     /* check: none */
+  GByteArray *xz = g_byte_array_new ();
+  struct archive *a;
+  struct archive_entry *entry;
+  guint8 *out = NULL;
+  guint block_start, index_start, bh_size, index_size;
+  gsize got = 0;
+
+  /* Stream header. */
+  g_byte_array_append (xz, magic, sizeof magic);
+  g_byte_array_append (xz, flags, 2);
+  sz_put_le32 (xz, sz_crc32 (0, flags, 2));
+
+  /* Block header: size byte, flags (one filter), LZMA2 filter record,
+   * padding, CRC32. Fixed layout: 1 + 1 + 3 = 5 bytes, padded to 8,
+   * plus 4 bytes of CRC = 12, so the size byte is 12 / 4 - 1 = 2. */
+  block_start = xz->len;
+  {
+    const guint8 bh[5] = { 0x02, 0x00, 0x21, 0x01, dict_prop };
+
+    g_byte_array_append (xz, bh, sizeof bh);
+    sz_pad4 (xz, block_start);
+    sz_put_le32 (xz, sz_crc32 (0, xz->data + block_start,
+                               xz->len - block_start));
+  }
+  bh_size = xz->len - block_start;
+
+  /* Compressed data (the 7z folder as is, ends with the 0x00 LZMA2
+   * end marker) and padding. No check field. */
+  g_byte_array_append (xz, packed, packed_len);
+  sz_pad4 (xz, block_start);
+
+  /* Index: one record (unpadded size, uncompressed size). */
+  index_start = xz->len;
+  {
+    const guint8 indicator = 0x00;
+
+    g_byte_array_append (xz, &indicator, 1);
+    sz_put_varint (xz, 1);
+    sz_put_varint (xz, (guint64) bh_size + packed_len);
+    sz_put_varint (xz, unpack_size);
+    sz_pad4 (xz, index_start);
+    sz_put_le32 (xz, sz_crc32 (0, xz->data + index_start,
+                               xz->len - index_start));
+  }
+  index_size = xz->len - index_start;
+
+  /* Stream footer: CRC32 over (backward size, flags), then both. */
+  {
+    guint8 tail[6];
+    guint32 backward = index_size / 4 - 1;
+
+    tail[0] = backward & 0xFF;
+    tail[1] = (backward >> 8) & 0xFF;
+    tail[2] = (backward >> 16) & 0xFF;
+    tail[3] = backward >> 24;
+    tail[4] = flags[0];
+    tail[5] = flags[1];
+    sz_put_le32 (xz, sz_crc32 (0, tail, sizeof tail));
+    g_byte_array_append (xz, tail, sizeof tail);
+    g_byte_array_append (xz, footer_magic, sizeof footer_magic);
+  }
+
+  a = archive_read_new ();
+  archive_read_support_format_raw (a);
+  archive_read_support_filter_xz (a);
+  if (archive_read_open_memory (a, xz->data, xz->len) == ARCHIVE_OK &&
+      archive_read_next_header (a, &entry) == ARCHIVE_OK)
+    {
+      out = g_malloc (unpack_size);
+      while (got < unpack_size)
+        {
+          la_ssize_t n = archive_read_data (a, out + got, unpack_size - got);
+
+          if (n <= 0)
+            break;
+          got += (gsize) n;
+        }
+      if (got != unpack_size)
+        g_clear_pointer (&out, g_free);
+    }
+  archive_read_free (a);
+  g_byte_array_unref (xz);
+  *out_len = got;
+  return out;
+}
+
+static SevenZipSolidity
+seven_zip_solidity (const gchar *path, guint64 *out_dict_size)
+{
+  static const guint8 signature[6] = { '7', 'z', 0xBC, 0xAF, 0x27, 0x1C };
+  guint8 start[32];
+  guint64 next_offset, next_size;
+  guint8 *header = NULL, *decoded = NULL;
+  FILE *fp;
+  SzStreams streams = { 0 };
+  SevenZipSolidity result = SEVENZIP_UNKNOWN;
+
+  *out_dict_size = 0;
+  fp = fopen (path, "rb");
+  if (fp == NULL)
+    return SEVENZIP_UNKNOWN;
+  if (!sz_read_at (fp, 0, start, sizeof start) ||
+      memcmp (start, signature, sizeof signature) != 0)
+    goto out;
+  next_offset = sz_le64 (start + 12);
+  next_size = sz_le64 (start + 20);
+  if (next_size == 0 || next_size > SZ_HEADER_MAX ||
+      next_offset > G_MAXUINT64 - 32)
+    goto out;
+
+  header = g_malloc ((gsize) next_size);
+  if (!sz_read_at (fp, 32 + next_offset, header, (gsize) next_size))
+    goto out;
+
+  if (header[0] == SZ_ENCODED_HEADER)
+    {
+      SzReader r = { header + 1, header + next_size, FALSE };
+      SzStreams enc = { 0 };
+      guint8 *packed;
+      gsize decoded_len = 0;
+
+      sz_parse_streams (&r, &enc, TRUE);
+      if (r.error || enc.num_folders != 1 || enc.pack_size == 0 ||
+          enc.pack_size > SZ_HEADER_MAX || enc.unpack_size == 0 ||
+          enc.unpack_size > SZ_HEADER_MAX ||
+          enc.pack_pos > G_MAXUINT64 - 32)
+        goto out;
+      packed = g_malloc ((gsize) enc.pack_size);
+      if (!sz_read_at (fp, 32 + enc.pack_pos, packed, (gsize) enc.pack_size))
+        {
+          g_free (packed);
+          goto out;
+        }
+      if (enc.coder_id_len == 3 && enc.coder_id[0] == 0x03 &&
+          enc.coder_id[1] == 0x01 && enc.coder_id[2] == 0x01 &&
+          enc.coder_props_len == 5)
+        decoded = sz_decode_lzma_header (packed, (gsize) enc.pack_size,
+                                         enc.coder_props, enc.unpack_size,
+                                         &decoded_len);
+      else if (enc.coder_id_len == 1 && enc.coder_id[0] == 0x21 &&
+               enc.coder_props_len == 1 && enc.coder_props[0] <= 40)
+        decoded = sz_decode_lzma2_header (packed, (gsize) enc.pack_size,
+                                          enc.coder_props[0], enc.unpack_size,
+                                          &decoded_len);
+      else if (enc.coder_id_len == 1 && enc.coder_id[0] == 0x00 &&
+               enc.pack_size == enc.unpack_size)
+        {
+          decoded = packed;       /* "copy" coder */
+          decoded_len = (gsize) enc.pack_size;
+          packed = NULL;
+        }
+      g_free (packed);
+      if (decoded == NULL)
+        goto out;
+      if (!sz_parse_header (decoded, decoded_len, &streams))
+        goto out;
+    }
+  else if (!sz_parse_header (header, (gsize) next_size, &streams))
+    goto out;
+
+  *out_dict_size = streams.max_dict_size;
+  result = streams.multi_stream_folder ? SEVENZIP_SOLID : SEVENZIP_NOT_SOLID;
+
+out:
+  g_free (decoded);
+  g_free (header);
+  fclose (fp);
+  return result;
+}
+
+/* --- Parallel extraction (ZIP, non-solid 7z) ----------------------
+ *
+ * Formats whose entries are compressed independently can be extracted
+ * by several threads at once: every worker opens its own handle on
+ * the archive, walks the headers, skips what is not assigned to it
+ * (for seekable ZIP that is a seek; for 7z it is free as long as no
+ * data has been decoded yet) and writes only its own files, with the
+ * same prepare_target()/write_entry_data() the sequential path uses.
+ *
+ * Phases:
+ *   1. preparation, single-threaded: containment root, target
+ *      directories, the key -> item tables;
+ *   2. workers, regular files only, assigned by size with the
+ *      longest-processing-time rule (biggest first, each to the least
+ *      loaded worker);
+ *   3. post-pass, single-threaded, in archive order: directory entries
+ *      (mtime), symbolic links, hard links and anything a worker
+ *      declined — the order-sensitive, race-prone bits.
+ *
+ * Small archives (fewer than PARALLEL_MIN_FILES regular files or less
+ * than PARALLEL_MIN_BYTES) stay sequential: thread start-up and the
+ * extra archive opens would cost more than they save. */
+
+#define PARALLEL_MIN_FILES     8
+#define PARALLEL_MIN_BYTES     (4ULL << 20)
+#define PARALLEL_MAX_WORKERS   64
+/* 7z: once a handle has decoded data, skipping a foreign entry means
+ * decoding it. Reopening the archive gets a handle back into its free
+ * "list mode" at the price of re-parsing the header, so the budget of
+ * bytes a worker may waste scales with the number of entries. */
+#define SEVENZIP_SKIP_BUDGET_MIN        (256ULL << 10)
+#define SEVENZIP_SKIP_BUDGET_PER_ENTRY  256ULL
+/* 7z: keep workers x dictionary below this share of physical memory. */
+#define SEVENZIP_MEM_FRACTION  4
+
+typedef struct
+{
+  const gchar   *key;
+  FrExtractItem *item;
+  guint64        size;
+} WorkItem;
+
+typedef struct
+{
+  ExtractCtx   *ctx;
+  gboolean      is_7z;
+  guint64       skip_budget;     /* 7z: see SEVENZIP_SKIP_BUDGET_*     */
+  GCancellable *user_cancellable;
+  GCancellable *stop;            /* set on user cancel or first error */
+  GMutex        lock;
+  GError       *error;           /* first error, owned                */
+  GHashTable   *deferred;        /* keys workers left to the post-pass */
+} ParallelShared;
+
+typedef struct
+{
+  ParallelShared *shared;
+  GHashTable     *mine;          /* key -> WorkItem (borrowed)         */
+  GThread        *thread;
+  guint64         load;          /* bytes assigned (for LPT)           */
+} Worker;
+
+static gboolean
+parallel_should_stop (ParallelShared *shared)
+{
+  if (g_cancellable_is_cancelled (shared->stop))
+    return TRUE;
+  if (shared->user_cancellable != NULL &&
+      g_cancellable_is_cancelled (shared->user_cancellable))
+    {
+      g_cancellable_cancel (shared->stop);
+      return TRUE;
+    }
+  return FALSE;
+}
+
+static void
+parallel_fail (ParallelShared *shared, GError *error)
+{
+  g_mutex_lock (&shared->lock);
+  if (shared->error == NULL)
+    shared->error = error;
+  else
+    g_error_free (error);
+  g_mutex_unlock (&shared->lock);
+  g_cancellable_cancel (shared->stop);
+}
+
+static gboolean
+worker_skip_to (struct archive **a_inout,
+                ParallelShared  *shared,
+                guint64          count,
+                GError         **error)
+{
+  struct archive *a;
+  struct archive_entry *entry;
+
+  archive_read_free (*a_inout);
+  *a_inout = NULL;
+  a = open_read_archive (shared->ctx->archive_path, shared->ctx->password,
+                         error);
+  if (a == NULL)
+    return FALSE;
+  for (guint64 i = 0; i < count; i++)
+    {
+      int r = archive_read_next_header (a, &entry);
+
+      if (r != ARCHIVE_OK)
+        {
+          set_libarchive_error (error, a,
+                                _("Error while extracting the archive"));
+          archive_read_free (a);
+          return FALSE;
+        }
+    }
+  *a_inout = a;
+  return TRUE;
+}
+
+static gpointer
+worker_main (gpointer data)
+{
+  Worker *w = data;
+  ParallelShared *shared = w->shared;
+  ExtractCtx *ctx = shared->ctx;
+  struct archive *a;
+  struct archive_entry *entry;
+  GError *error = NULL;
+  guint64 ordinal = 0;           /* headers consumed on this handle   */
+  guint64 waste = 0;             /* 7z: bytes decoded just to skip    */
+  gboolean data_mode = FALSE;    /* 7z: has this handle decoded data? */
+  guint remaining = g_hash_table_size (w->mine);
+  gchar *key = NULL, *target = NULL;
+  int r;
+
+  if (remaining == 0)
+    return NULL;
+  a = open_read_archive (ctx->archive_path, ctx->password, &error);
+  if (a == NULL)
+    {
+      parallel_fail (shared, error);
+      return NULL;
+    }
+
+  while (remaining > 0)
+    {
+      WorkItem *wi;
+      const gchar *pathname;
+      const gchar *hardlink;
+
+      if (parallel_should_stop (shared))
+        goto out;
+
+      r = archive_read_next_header (a, &entry);
+      if (r == ARCHIVE_EOF)
+        break;                   /* assigned keys missing: nothing to do */
+      if (r != ARCHIVE_OK)
+        {
+          set_libarchive_error (&error, a, _("Error while extracting the archive"));
+          parallel_fail (shared, error);
+          goto out;
+        }
+      ordinal++;
+
+      pathname = archive_entry_pathname_utf8 (entry);
+      if (pathname == NULL)
+        pathname = archive_entry_pathname (entry);
+      key = normalized_entry_path (pathname);
+      wi = key != NULL ? g_hash_table_lookup (w->mine, key) : NULL;
+      if (wi == NULL)
+        {
+          g_clear_pointer (&key, g_free);
+          if (shared->is_7z && data_mode)
+            {
+              /* Skipping now means decoding. Past the budget a fresh
+               * handle (still in its free "list mode") is cheaper. */
+              if (archive_entry_size_is_set (entry))
+                waste += (guint64) MAX (archive_entry_size (entry), 0);
+              if (waste > shared->skip_budget)
+                {
+                  if (!worker_skip_to (&a, shared, ordinal, &error))
+                    {
+                      parallel_fail (shared, error);
+                      goto out;
+                    }
+                  data_mode = FALSE;
+                  waste = 0;
+                }
+            }
+          continue;
+        }
+      g_hash_table_remove (w->mine, key);
+      remaining--;
+
+      hardlink = archive_entry_hardlink_utf8 (entry);
+      if (hardlink == NULL)
+        hardlink = archive_entry_hardlink (entry);
+      if (archive_entry_filetype (entry) != AE_IFREG ||
+          (hardlink != NULL && archive_entry_size (entry) == 0))
+        {
+          /* Listed as a regular file but it is not one: let the
+           * ordered post-pass deal with it. */
+          g_mutex_lock (&shared->lock);
+          g_hash_table_add (shared->deferred, g_strdup (key));
+          g_mutex_unlock (&shared->lock);
+          g_clear_pointer (&key, g_free);
+          continue;
+        }
+
+      target = prepare_target (&ctx->root, wi->item->target_path, key, &error);
+      if (target == NULL ||
+          !write_entry_data (a, entry, target, key, ctx->prealloc_limit,
+                             shared->stop, &ctx->sink, &error))
+        {
+          parallel_fail (shared, error);
+          goto out;
+        }
+      restore_mtime (target, entry);
+      data_mode = TRUE;
+      waste = 0;
+      g_clear_pointer (&key, g_free);
+      g_clear_pointer (&target, g_free);
+    }
+
+out:
+  g_free (key);
+  g_free (target);
+  if (a != NULL)
+    archive_read_free (a);
+  return NULL;
+}
+
+/* Reads ARCHIMEDES_EXTRACT_THREADS: 0/unset = automatic, 1 = always
+ * sequential, N = force a pool of N workers (thresholds ignored). */
+static gint
+extract_threads_override (void)
+{
+  const gchar *env = g_getenv ("ARCHIMEDES_EXTRACT_THREADS");
+  gchar *end = NULL;
+  guint64 n;
+
+  if (env == NULL || env[0] == '\0')
+    return 0;
+  n = g_ascii_strtoull (env, &end, 10);
+  if (end == env || *end != '\0')
+    return 0;
+  return (gint) CLAMP (n, 0, PARALLEL_MAX_WORKERS);
+}
+
+/* Decide how many workers to use for this extraction; 1 = sequential. */
+static guint
+choose_worker_count (const gchar *archive_path,
+                     const gchar *password,
+                     guint        n_regular,
+                     guint64      regular_bytes,
+                     gboolean    *out_is_7z)
+{
+  gint forced = extract_threads_override ();
+  guint n_procs, n;
+  struct archive *a;
+  struct archive_entry *entry;
+  int format;
+  guint64 dict = 0;
+
+  *out_is_7z = FALSE;
+  if (forced == 1 || n_regular < 2)
+    return 1;
+  if (forced == 0 &&
+      (n_regular < PARALLEL_MIN_FILES || regular_bytes < PARALLEL_MIN_BYTES))
+    return 1;
+  n_procs = forced > 0 ? (guint) forced : g_get_num_processors ();
+  if (n_procs < 2)
+    return 1;
+
+  /* Which format are we looking at? The first header is enough. */
+  a = open_read_archive (archive_path, password, NULL);
+  if (a == NULL)
+    return 1;
+  if (archive_read_next_header (a, &entry) != ARCHIVE_OK)
+    {
+      archive_read_free (a);
+      return 1;
+    }
+  format = archive_format (a) & ARCHIVE_FORMAT_BASE_MASK;
+  archive_read_free (a);
+
+  if (format == ARCHIVE_FORMAT_7ZIP)
+    {
+      SevenZipSolidity solidity = seven_zip_solidity (archive_path, &dict);
+
+      if (solidity != SEVENZIP_NOT_SOLID)
+        {
+          g_debug ("extract: 7z archive is %s, using one thread",
+                   solidity == SEVENZIP_SOLID ? "solid" : "of unknown layout");
+          return 1;
+        }
+      *out_is_7z = TRUE;
+    }
+  else if (format != ARCHIVE_FORMAT_ZIP)
+    return 1;
+
+  n = MIN (n_procs, n_regular);
+  n = MIN (n, PARALLEL_MAX_WORKERS);
+  if (*out_is_7z && dict > 0)
+    {
+      /* Every LZMA handle allocates its dictionary: keep the sum well
+       * below the machine's memory. */
+      long pages = sysconf (_SC_PHYS_PAGES), page = sysconf (_SC_PAGESIZE);
+
+      if (pages > 0 && page > 0)
+        {
+          guint64 budget = (guint64) pages * (guint64) page / SEVENZIP_MEM_FRACTION;
+          guint64 fit = budget / dict;
+
+          if (fit < n)
+            n = (guint) MAX (fit, 1);
+        }
+    }
+  n = MAX (n, 1);
+  g_debug ("extract: %u regular files, %" G_GUINT64_FORMAT " bytes, %s -> %u worker(s)",
+           n_regular, regular_bytes, *out_is_7z ? "7z (non-solid)" : "zip", n);
+  return n;
+}
+
+static gint
+work_item_compare_size_desc (gconstpointer a, gconstpointer b)
+{
+  const WorkItem *x = a, *y = b;
+
+  if (x->size != y->size)
+    return x->size > y->size ? -1 : 1;
+  return g_strcmp0 (x->key, y->key);
+}
+
+static gboolean
+extract_parallel (ExtractCtx   *ctx,
+                  GPtrArray    *items,
+                  guint         n_workers,
+                  gboolean      is_7z,
+                  GCancellable *cancellable,
+                  GError      **error)
+{
+  ParallelShared shared;
+  GArray *work;                  /* WorkItem[] sorted by size desc    */
+  GHashTable *special;           /* keys for the ordered post-pass    */
+  GHashTable *parents;           /* distinct parent dirs, phase 1     */
+  Worker *workers;
+  gboolean ok = FALSE;
+  GHashTableIter it;
+  gpointer k;
+
+  /* ---- phase 1: preparation (single-threaded) ------------------ */
+  work = g_array_new (FALSE, FALSE, sizeof (WorkItem));
+  special = g_hash_table_new (g_str_hash, g_str_equal);
+  parents = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  for (guint i = 0; i < items->len; i++)
+    {
+      FrExtractItem *item = g_ptr_array_index (items, i);
+      const gchar *key;
+
+      if (item->target_path == NULL)
+        continue;
+      key = fr_archive_file_get_full_path (item->file);
+      if (g_hash_table_lookup (ctx->by_path, key) != item)
+        continue;                /* duplicate key, first one wins */
+      if (fr_archive_file_get_is_directory (item->file) ||
+          fr_archive_file_get_is_link (item->file))
+        {
+          g_hash_table_add (special, (gpointer) key);
+          if (fr_archive_file_get_is_directory (item->file))
+            {
+              /* Create it now, validated: the files below it must
+               * not race with its mkdir, and a pre-existing symlink
+               * at its path must be caught before anything is
+               * written through it. */
+              gchar *target = prepare_target (&ctx->root, item->target_path,
+                                              key, error);
+
+              if (target == NULL ||
+                  !make_directory_target (ctx, target, key, error))
+                {
+                  g_free (target);
+                  goto out_tables;
+                }
+              g_free (target);
+            }
+        }
+      else
+        {
+          WorkItem wi = { key, item, fr_archive_file_get_size (item->file) };
+          gchar *canonical, *parent;
+
+          g_array_append_val (work, wi);
+          /* Same lexical check prepare_target() starts with: a target
+           * outside the destination must not even get its folders. */
+          canonical = g_canonicalize_filename (item->target_path,
+                                               ctx->root.root_lexical);
+          if (!path_is_inside (canonical, ctx->root.root_lexical) ||
+              g_strcmp0 (canonical, ctx->root.root_lexical) == 0)
+            {
+              set_escape_error (error, key);
+              g_free (canonical);
+              goto out_tables;
+            }
+          parent = g_path_get_dirname (canonical);
+          g_free (canonical);
+          if (!g_hash_table_contains (parents, parent))
+            g_hash_table_add (parents, parent);
+          else
+            g_free (parent);
+        }
+    }
+  /* Parent folders of all regular files, once each. The workers still
+   * run the full (lexical + realpath) containment check on them
+   * before writing anything. */
+  g_hash_table_iter_init (&it, parents);
+  while (g_hash_table_iter_next (&it, &k, NULL))
+    {
+      if (g_mkdir_with_parents (k, 0755) != 0)
+        {
+          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                       _("Could not create the folder “%s”: %s"),
+                       (const gchar *) k, g_strerror (errno));
+          goto out_tables;
+        }
+    }
+
+  /* ---- LPT assignment ------------------------------------------ */
+  g_array_sort (work, work_item_compare_size_desc);
+  n_workers = MIN (n_workers, MAX (work->len, 1));
+  workers = g_new0 (Worker, n_workers);
+  for (guint i = 0; i < n_workers; i++)
+    {
+      workers[i].shared = &shared;
+      workers[i].mine = g_hash_table_new (g_str_hash, g_str_equal);
+    }
+  for (guint i = 0; i < work->len; i++)
+    {
+      WorkItem *wi = &g_array_index (work, WorkItem, i);
+      guint best = 0;
+
+      for (guint j = 1; j < n_workers; j++)
+        if (workers[j].load < workers[best].load)
+          best = j;
+      workers[best].load += wi->size + 1;   /* +1: empty files count too */
+      g_hash_table_insert (workers[best].mine, (gpointer) wi->key, wi);
+    }
+
+  /* ---- phase 2: workers ---------------------------------------- */
+  shared.ctx = ctx;
+  shared.is_7z = is_7z;
+  shared.skip_budget = MAX (SEVENZIP_SKIP_BUDGET_MIN,
+                            (guint64) items->len * SEVENZIP_SKIP_BUDGET_PER_ENTRY);
+  shared.user_cancellable = cancellable;
+  shared.stop = g_cancellable_new ();
+  shared.error = NULL;
+  shared.deferred = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_mutex_init (&shared.lock);
+
+  for (guint i = 1; i < n_workers; i++)
+    {
+      workers[i].thread = g_thread_try_new ("archimedes-extract", worker_main,
+                                            &workers[i], NULL);
+      /* A thread that could not be started is run inline below. */
+    }
+  worker_main (&workers[0]);
+  for (guint i = 1; i < n_workers; i++)
+    {
+      if (workers[i].thread != NULL)
+        g_thread_join (workers[i].thread);
+      else
+        worker_main (&workers[i]);
+    }
+
+  if (shared.error != NULL)
+    {
+      /* A user cancellation beats whatever a worker tripped over
+       * while being stopped. */
+      if (cancellable != NULL && g_cancellable_is_cancelled (cancellable))
+        {
+          g_clear_error (&shared.error);
+          g_cancellable_set_error_if_cancelled (cancellable, error);
+        }
+      else
+        g_propagate_error (error, g_steal_pointer (&shared.error));
+      goto out_shared;
+    }
+  if (check_cancelled (cancellable, error))
+    goto out_shared;
+
+  /* ---- phase 3: ordered post-pass ------------------------------ */
+  g_hash_table_iter_init (&it, shared.deferred);
+  while (g_hash_table_iter_next (&it, &k, NULL))
+    g_hash_table_add (special, k);
+  if (!extract_sequential (ctx, special, FALSE, cancellable, error))
+    goto out_shared;
+
+  ok = TRUE;
+
+out_shared:
+  g_mutex_clear (&shared.lock);
+  g_clear_error (&shared.error);
+  g_object_unref (shared.stop);
+  g_hash_table_destroy (shared.deferred);
+  for (guint i = 0; i < n_workers; i++)
+    g_hash_table_destroy (workers[i].mine);
+  g_free (workers);
+out_tables:
+  g_hash_table_destroy (parents);
+  g_hash_table_destroy (special);
+  g_array_free (work, TRUE);
+  return ok;
+}
+
+/* --- Entry point --------------------------------------------------- */
+
 static gboolean
 extract_items_sync (const gchar      *archive_path,
                     const gchar      *password,
@@ -1896,205 +3458,41 @@ extract_items_sync (const gchar      *archive_path,
                     gpointer          progress_data,
                     GError          **error)
 {
-  struct archive *a = NULL;
-  struct archive_entry *entry;
-  GHashTable *targets;      /* key -> target path, consumed as we go */
-  GHashTable *by_path;      /* key -> FrExtractItem, for hard links  */
-  ExtractRoot root = { NULL, NULL };
-  guint64 total = 0, done = 0;
-  guint64 prealloc_limit;
-  gchar *key = NULL, *target = NULL;
-  gboolean ok = FALSE;
-  int r;
+  ExtractCtx ctx;
+  guint n_regular = 0, n_workers;
+  guint64 regular_bytes = 0;
+  gboolean is_7z = FALSE;
+  gboolean ok;
 
-  if (!extract_root_init (&root, destination, error))
+  if (!extract_ctx_init (&ctx, archive_path, password, destination, items,
+                         progress_callback, progress_data, error))
     return FALSE;
 
-  targets = g_hash_table_new (g_str_hash, g_str_equal);
-  by_path = g_hash_table_new (g_str_hash, g_str_equal);
   for (guint i = 0; i < items->len; i++)
     {
       FrExtractItem *item = g_ptr_array_index (items, i);
 
-      if (item->target_path == NULL)
+      if (item->target_path == NULL ||
+          fr_archive_file_get_is_directory (item->file) ||
+          fr_archive_file_get_is_link (item->file))
         continue;
-      g_hash_table_insert (targets,
-                           (gpointer) fr_archive_file_get_full_path (item->file),
-                           item->target_path);
-      g_hash_table_insert (by_path,
-                           (gpointer) fr_archive_file_get_full_path (item->file),
-                           item);
-      if (!fr_archive_file_get_is_directory (item->file))
-        total += fr_archive_file_get_size (item->file);
+      n_regular++;
+      regular_bytes += fr_archive_file_get_size (item->file);
     }
 
-  prealloc_limit = prealloc_limit_for_archive (archive_path);
-  a = open_read_archive (archive_path, password, error);
-  if (a == NULL)
-    goto out;
+  n_workers = choose_worker_count (archive_path, password, n_regular,
+                                   regular_bytes, &is_7z);
+  if (n_workers > 1)
+    ok = extract_parallel (&ctx, items, n_workers, is_7z, cancellable, error);
+  else
+    ok = extract_sequential (&ctx, NULL, TRUE, cancellable, error);
 
-  while ((r = archive_read_next_header (a, &entry)) == ARCHIVE_OK)
-    {
-      const gchar *pathname = archive_entry_pathname_utf8 (entry);
-      const gchar *target_path;
-      const gchar *hardlink;
-      mode_t filetype;
-      guint64 entry_done = 0;
-
-      if (check_cancelled (cancellable, error))
-        goto out;
-
-      if (pathname == NULL)
-        pathname = archive_entry_pathname (entry);
-      key = normalized_entry_path (pathname);
-      if (key == NULL)
-        continue;
-      target_path = g_hash_table_lookup (targets, key);
-      if (target_path == NULL)
-        {
-          g_clear_pointer (&key, g_free);
-          continue;
-        }
-      /* Each entry is extracted once even if the archive repeats
-       * the path (duplicates are hidden by the loader). */
-      g_hash_table_remove (targets, key);
-
-      target = prepare_target (&root, target_path, key, error);
-      if (target == NULL)
-        goto out;
-
-      filetype = archive_entry_filetype (entry);
-      hardlink = archive_entry_hardlink_utf8 (entry);
-      if (hardlink == NULL)
-        hardlink = archive_entry_hardlink (entry);
-
-      if (filetype == AE_IFDIR)
-        {
-          gchar *real;
-
-          if (g_mkdir_with_parents (target, 0755) != 0)
-            {
-              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                           _("Could not create the folder “%s”: %s"),
-                           target, g_strerror (errno));
-              goto out;
-            }
-          real = resolve_real_path (target);
-          if (real == NULL || !path_is_inside (real, root.root_real))
-            {
-              g_free (real);
-              set_escape_error (error, key);
-              goto out;
-            }
-          g_free (real);
-        }
-      else if (filetype == AE_IFLNK)
-        {
-          const gchar *link_target = archive_entry_symlink_utf8 (entry);
-
-          if (link_target == NULL)
-            link_target = archive_entry_symlink (entry);
-          if (link_target == NULL || link_target[0] == '\0')
-            {
-              g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
-                           _("Could not create link “%s”"), key);
-              goto out;
-            }
-          /* Replace whatever is there (a file or a stale link). */
-          g_unlink (target);
-          if (symlink (link_target, target) != 0)
-            {
-              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                           _("Could not create link “%s”: %s"),
-                           key, g_strerror (errno));
-              goto out;
-            }
-        }
-      else if (hardlink != NULL && archive_entry_size (entry) == 0)
-        {
-          /* tar hard links carry no data: link to the already
-           * extracted original, which must be part of this run. */
-          gchar *source_key = normalized_entry_path (hardlink);
-          FrExtractItem *source_item = NULL;
-
-          if (source_key != NULL)
-            source_item = g_hash_table_lookup (by_path, source_key);
-          g_free (source_key);
-
-          if (source_item == NULL)
-            {
-              g_set_error (error, FR_ARCHIVE_ERROR, FR_ARCHIVE_ERROR_CORRUPT,
-                           _("“%s” is a hard link to “%s”, which is not "
-                             "being extracted"), key, hardlink);
-              goto out;
-            }
-          {
-            /* The link source must live inside the destination too;
-             * otherwise an archive could pull arbitrary files in. */
-            gchar *source_canonical =
-              g_canonicalize_filename (source_item->target_path,
-                                       root.root_lexical);
-            gboolean inside = path_is_inside (source_canonical,
-                                              root.root_lexical);
-            g_free (source_canonical);
-            if (!inside)
-              {
-                set_escape_error (error, key);
-                goto out;
-              }
-          }
-          g_unlink (target);
-          if (link (source_item->target_path, target) != 0)
-            {
-              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                           _("Could not create link “%s”: %s"),
-                           key, g_strerror (errno));
-              goto out;
-            }
-        }
-      else if (filetype == AE_IFREG)
-        {
-          if (!write_entry_data (a, entry, target, key, prealloc_limit,
-                                 cancellable, progress_callback, progress_data,
-                                 done, total, &entry_done, error))
-            goto out;
-        }
-      else
-        {
-          /* Devices, FIFOs, sockets: never materialize those from
-           * untrusted input. */
-          g_clear_pointer (&key, g_free);
-          g_clear_pointer (&target, g_free);
-          continue;
-        }
-
-      restore_mtime (target, entry);
-
-      done += entry_done;
-      report_progress (progress_callback, progress_data, done, total, key);
-      g_clear_pointer (&key, g_free);
-      g_clear_pointer (&target, g_free);
-    }
-
-  if (r != ARCHIVE_EOF)
-    {
-      set_libarchive_error (error, a, _("Error while extracting the archive"));
-      goto out;
-    }
-
-  report_progress (progress_callback, progress_data, total, total, NULL);
-  ok = TRUE;
-
-out:
-  g_free (key);
-  g_free (target);
-  if (a != NULL)
-    archive_read_free (a);
-  g_hash_table_destroy (targets);
-  g_hash_table_destroy (by_path);
-  extract_root_clear (&root);
+  if (ok)
+    progress_sink_finish (&ctx.sink);
+  extract_ctx_clear (&ctx);
   return ok;
 }
+
 
 static void
 extract_thread_func (GTask        *task,
