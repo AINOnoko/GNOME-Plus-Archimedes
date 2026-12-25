@@ -47,6 +47,7 @@ sources = files(
   'fr-window.c',
   'fr-window-ops.c',
   'fr-dialogs.c',
+  'fr-benchmark-dialog.c',
 )
 
 resources = gnome.compile_resources(

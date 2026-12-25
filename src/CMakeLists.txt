@@ -57,6 +57,7 @@ add_executable(archimedes
   fr-window.c
   fr-window-ops.c
   fr-dialogs.c
+  fr-benchmark-dialog.c
 )
 target_link_libraries(archimedes PRIVATE
   archimedes-core

@@ -1,5 +1,6 @@
 #include "fr-config.h"
 #include "fr-window-private.h"
+#include "fr-benchmark-dialog.h"
 
 #include <string.h>
 
@@ -1713,6 +1714,13 @@ act_shortcuts (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 }
 
 static void
+act_benchmark (GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+  (void) action; (void) parameter;
+  fr_benchmark_dialog_show (GTK_WINDOW (user_data));
+}
+
+static void
 act_about (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
   AdwAboutDialog *dialog;
@@ -1921,6 +1929,7 @@ build_primary_menu (void)
   /* Application */
   section = g_menu_new ();
   g_menu_append_item (section, menu_item (_("Preferences"), "win.preferences"));
+  g_menu_append_item (section, menu_item (_("Benchmark"), "win.benchmark"));
   g_menu_append_item (section, menu_item (_("Keyboard Shortcuts"), "win.shortcuts"));
   g_menu_append_item (section, menu_item (_("Help"), "win.help"));
   g_menu_append_item (section, menu_item (_("About Archimedes"), "win.about"));
@@ -2422,6 +2431,7 @@ static const GActionEntry window_actions[] = {
   { "shortcuts",      act_shortcuts },
   { "help",           act_help },
   { "about",          act_about },
+  { "benchmark",      act_benchmark },
 };
 
 static void

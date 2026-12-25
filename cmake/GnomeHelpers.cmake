@@ -303,9 +303,9 @@ function(archimedes_add_translations)
     add_custom_target(pot
       COMMAND "${XGETTEXT_EXECUTABLE}"
               --default-domain=${ARG_DOMAIN} --package-name=${ARG_DOMAIN}
-              --files-from="${ARG_POTFILES}" --directory="${CMAKE_SOURCE_DIR}"
+              "--files-from=${ARG_POTFILES}" "--directory=${CMAKE_SOURCE_DIR}"
               --from-code=UTF-8 --add-comments --keyword=_ --keyword=N_ --keyword=C_:1c,2 --keyword=NC_:1c,2
-              --output="${po_abs}/${ARG_DOMAIN}.pot" ${ARG_XGETTEXT_ARGS}
+              "--output=${po_abs}/${ARG_DOMAIN}.pot" ${ARG_XGETTEXT_ARGS}
       WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
       COMMENT "Regenerating ${ARG_DOMAIN}.pot"
       VERBATIM)

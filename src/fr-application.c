@@ -224,6 +224,7 @@ setup_accelerators (GtkApplication *app)
   set_accels (app, "win.delete", "Delete");
   set_accels (app, "win.properties", "<Alt>Return");
   set_accels (app, "win.preferences", "<Control>comma");
+  set_accels (app, "win.benchmark", "<Alt>b");
   set_accels (app, "win.shortcuts", "<Control>question");
   set_accels (app, "win.stop", "<Control>period");
   set_accels (app, "win.back", "<Alt>Left");

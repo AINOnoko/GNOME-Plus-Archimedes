@@ -6,3 +6,6 @@ src/fr-window-ops.c
 src/fr-archive.c
 src/fr-archive-file.c
 src/fr-dialogs.c
+src/fr-benchmark.c
+src/fr-benchmark-dialog.c
+src/fr-selftest.c

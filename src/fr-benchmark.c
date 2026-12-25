@@ -520,8 +520,8 @@ fr_benchmark_run (GCancellable            *cancellable,
       if (blocks < 2)
         stage_skip (&run, FR_BENCH_TXZ_EXTRACT_MT, g_strdup (_("single-block stream")));
       else if (!run_extract (&run, FR_BENCH_TXZ_EXTRACT_MT, txz,
-                             g_strdup_printf (_("%" G_GUINT64_FORMAT " blocks, %u threads"),
-                                              blocks, MIN (fr_xz_mt_threads (), (guint) blocks)),
+                             g_strdup_printf (_("%u blocks, %u threads"),
+                                              (guint) blocks, MIN (fr_xz_mt_threads (), (guint) blocks)),
                              error))
         goto out;
     }

@@ -1159,6 +1159,7 @@ fr_shortcuts_dialog_show (GtkWindow *parent)
   add_shortcut_row (list, _("Delete"), "Delete");
   add_shortcut_row (list, _("Properties"), "<Alt>Return");
   add_shortcut_row (list, _("Preferences"), "<Control>comma");
+  add_shortcut_row (list, _("Benchmark"), "<Alt>B");
   add_shortcut_row (list, _("Keyboard Shortcuts"), "<Control>question");
 
   scroller = GTK_SCROLLED_WINDOW (gtk_scrolled_window_new ());
