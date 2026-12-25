@@ -56,8 +56,10 @@ GNOME, reelaborada para la pila moderna GTK 4 / libadwaita con un motor
   deshacer la última eliminación.
 - **Comentario del archivo**: lectura del comentario ZIP (registro EOCD);
   se muestra sobre la lista de archivos solo si no está vacío.
-- **Cifrado**: ZIP y 7z con AES-256; la contraseña se solicita al extraer
-  y al comprobar un archivo cifrado.
+- **Cifrado**: ZIP con AES-256; la contraseña se solicita al extraer
+  y al comprobar un archivo cifrado. 7z y tar se crean sin cifrado (el
+  escritor 7z de libarchive no puede cifrar), así que no se ofrece
+  contraseña para ellos y el backend la rechaza.
 - **Comprobación de integridad** (`Comprobar`) y diálogo de
   **Propiedades** del archivo.
 - **Arrastrar y soltar en ambos sentidos**: los archivos pueden soltarse

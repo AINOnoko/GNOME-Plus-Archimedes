@@ -855,6 +855,410 @@ static gboolean rename_sync (FrArchive *ar, const gchar *path, const gchar *new_
   return ok;
 }
 
+/* ---- Containment fixes: hard links, symlinked folders, 7z password - */
+
+/* Generic tar writer (pax restricted): entries are written in the
+ * given order, which is what the attacks below rely on. */
+typedef struct { const gchar *name; const gchar *content; const gchar *symlink; const gchar *hardlink; gboolean dir; } TarEnt;
+
+static gboolean write_tar (const gchar *path, const TarEnt *ents, guint n) {
+  struct archive *a = archive_write_new ();
+  gboolean ok = TRUE;
+  archive_write_set_format_pax_restricted (a);
+  if (archive_write_open_filename (a, path) != ARCHIVE_OK) { printf ("  tar: %s\n", archive_error_string (a)); archive_write_free (a); return FALSE; }
+  for (guint i = 0; i < n; i++) {
+    const TarEnt *t = &ents[i];
+    struct archive_entry *e = archive_entry_new ();
+    gsize len = t->content ? strlen (t->content) : 0;
+    archive_entry_set_pathname (e, t->name);
+    archive_entry_set_mtime (e, 1700000000 + i, 0);
+    if (t->dir) { archive_entry_set_filetype (e, AE_IFDIR); archive_entry_set_perm (e, 0755); }
+    else if (t->symlink) { archive_entry_set_filetype (e, AE_IFLNK); archive_entry_set_perm (e, 0777); archive_entry_set_symlink (e, t->symlink); }
+    else if (t->hardlink) { archive_entry_set_filetype (e, AE_IFREG); archive_entry_set_perm (e, 0644); archive_entry_set_hardlink (e, t->hardlink); archive_entry_set_size (e, 0); }
+    else { archive_entry_set_filetype (e, AE_IFREG); archive_entry_set_perm (e, 0644); archive_entry_set_size (e, len); }
+    if (archive_write_header (a, e) != ARCHIVE_OK) { printf ("  tar %s: %s\n", t->name, archive_error_string (a)); ok = FALSE; }
+    else if (len > 0 && archive_write_data (a, t->content, len) != (la_ssize_t) len) ok = FALSE;
+    archive_entry_free (e);
+  }
+  if (archive_write_close (a) != ARCHIVE_OK) ok = FALSE;
+  archive_write_free (a);
+  return ok;
+}
+
+/* Loads `archive` and extracts every entry below `dest`; returns the
+ * result of the extraction (the load must succeed). */
+static gboolean extract_all (const gchar *archive, const gchar *dest, GError **error) {
+  FrArchive *ar = fr_archive_new ();
+  GFile *f = g_file_new_for_path (archive);
+  gboolean ok;
+  fr_archive_set_file (ar, f);
+  ok = load_sync (ar, NULL, error);
+  if (ok) {
+    GPtrArray *items;
+    g_mkdir_with_parents (dest, 0755);
+    items = all_items (ar, dest);
+    ok = fr_archive_extract_items_sync (ar, dest, items, NULL, error);
+    g_ptr_array_free (items, TRUE);
+  }
+  g_object_unref (f); g_object_unref (ar);
+  return ok;
+}
+
+static gchar *read_small (const gchar *path) {
+  gchar *c = NULL;
+  g_file_get_contents (path, &c, NULL, NULL);
+  return c;
+}
+
+static nlink_t nlink_of (const gchar *path) {
+  struct stat st;
+  return lstat (path, &st) == 0 ? st.st_nlink : 0;
+}
+
+static gboolean same_inode (const gchar *a, const gchar *b) {
+  struct stat s1, s2;
+  return stat (a, &s1) == 0 && stat (b, &s2) == 0 && s1.st_ino == s2.st_ino && s1.st_dev == s2.st_dev;
+}
+
+/* Issue 1: the hard-link source was checked lexically only, and a
+ * regular file was written with O_TRUNC into whatever inode already
+ * sat at its path. */
+static void run_hardlink_containment_checks (const gchar *root) {
+  GError *error = NULL;
+  gchar *outside = g_build_filename (root, "hl-outside", NULL);
+  gchar *secret = g_build_filename (outside, "secret", NULL);
+  gchar *tar = g_build_filename (root, "hl-attack.tar", NULL);
+  gchar *dest = g_build_filename (root, "hl-out", NULL);
+  gchar *got;
+  gboolean ok;
+
+  g_mkdir_with_parents (outside, 0755);
+  g_file_set_contents (secret, "original\n", -1, NULL);
+
+  {
+    TarEnt ents[] = {
+      { "lnk",        NULL,      outside, NULL, FALSE },   /* lnk -> outside     */
+      { "x",          NULL,      NULL, "lnk/secret", FALSE }, /* hard link via lnk  */
+      { "d",          NULL,      ".",     NULL, FALSE },   /* d -> .             */
+      { "d/x",        "pwned\n", NULL,    NULL, FALSE },   /* writes into x's inode */
+      { "lnk/secret", "",        NULL,    NULL, FALSE },   /* makes lnk/secret an item */
+    };
+    CHECK (write_tar (tar, ents, G_N_ELEMENTS (ents)), "hardlink attack: write tar");
+  }
+  ok = extract_all (tar, dest, &error);
+  CHECK (!ok, "hardlink attack: extraction is refused");
+  if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+  got = read_small (secret);
+  CHECK (g_strcmp0 (got, "original\n") == 0, "hardlink attack: outside/secret is untouched");
+  CHECK (nlink_of (secret) == 1, "hardlink attack: outside/secret gained no extra link");
+  g_free (got);
+
+  /* Invariant: writing an entry never touches an existing inode. A
+   * file already in the destination that is hard-linked elsewhere
+   * must be replaced, not rewritten in place. Sequential (tar) ... */
+  gchar *keep = g_build_filename (outside, "keep", NULL);
+  gchar *dest2 = g_build_filename (root, "hl-out-2", NULL);
+  gchar *pre = g_build_filename (dest2, "pre.txt", NULL);
+  gchar *tar2 = g_build_filename (root, "hl-plain.tar", NULL);
+  g_mkdir_with_parents (dest2, 0755);
+  g_file_set_contents (keep, "keep me\n", -1, NULL);
+  CHECK (link (keep, pre) == 0, "inode: pre-link dest/pre.txt to outside/keep");
+  {
+    TarEnt ents[] = {
+      { "pre.txt", "new content\n", NULL, NULL, FALSE },
+      { "other.txt", "other\n", NULL, NULL, FALSE },
+    };
+    CHECK (write_tar (tar2, ents, G_N_ELEMENTS (ents)), "inode: write tar");
+  }
+  ok = extract_all (tar2, dest2, &error);
+  CHECK (ok, "inode: sequential extraction succeeds");
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  got = read_small (pre);  CHECK (g_strcmp0 (got, "new content\n") == 0, "inode: dest/pre.txt has the new content"); g_free (got);
+  got = read_small (keep); CHECK (g_strcmp0 (got, "keep me\n") == 0, "inode: outside/keep still has the old content (sequential)"); g_free (got);
+  CHECK (nlink_of (keep) == 1 && !same_inode (keep, pre), "inode: dest/pre.txt is a fresh inode (sequential)");
+
+  /* ... and parallel (zip, forced pool). */
+  gchar *dest3 = g_build_filename (root, "hl-out-3", NULL);
+  gchar *pre3 = g_build_filename (dest3, "pre.txt", NULL);
+  gchar *zip3 = g_build_filename (root, "hl-plain.zip", NULL);
+  const gchar *saved = g_getenv ("ARCHIMEDES_EXTRACT_THREADS");
+  gchar *saved_copy = g_strdup (saved);
+  g_mkdir_with_parents (dest3, 0755);
+  g_file_set_contents (keep, "keep me\n", -1, NULL);
+  CHECK (link (keep, pre3) == 0, "inode: pre-link dest3/pre.txt to outside/keep");
+  {
+    ZipSpec specs[] = {
+      { "pre.txt", "new content\n", NULL },
+      { "other.txt", "other\n", NULL },
+      { "third.txt", "third\n", NULL },
+    };
+    write_zip (zip3, specs, G_N_ELEMENTS (specs));
+  }
+  g_setenv ("ARCHIMEDES_EXTRACT_THREADS", "3", TRUE);
+  ok = extract_all (zip3, dest3, &error);
+  if (saved_copy) g_setenv ("ARCHIMEDES_EXTRACT_THREADS", saved_copy, TRUE); else g_unsetenv ("ARCHIMEDES_EXTRACT_THREADS");
+  CHECK (ok, "inode: parallel extraction succeeds");
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  got = read_small (pre3); CHECK (g_strcmp0 (got, "new content\n") == 0, "inode: dest3/pre.txt has the new content"); g_free (got);
+  got = read_small (keep); CHECK (g_strcmp0 (got, "keep me\n") == 0, "inode: outside/keep still has the old content (parallel)"); g_free (got);
+  CHECK (nlink_of (keep) == 1 && !same_inode (keep, pre3), "inode: dest3/pre.txt is a fresh inode (parallel)");
+
+  /* A legitimate hard link whose source is reached through a symlink
+   * that stays inside the destination keeps working. */
+  gchar *tar4 = g_build_filename (root, "hl-inside.tar", NULL);
+  gchar *dest4 = g_build_filename (root, "hl-out-4", NULL);
+  {
+    TarEnt ents[] = {
+      { "d",       NULL,     ".",  NULL, FALSE },
+      { "d/a.txt", "data\n", NULL, NULL, FALSE },        /* lands in a.txt via d -> . */
+      { "lnk-a",   NULL,     NULL, "d/a.txt", FALSE },  /* hard link via d -> . */
+    };
+    CHECK (write_tar (tar4, ents, G_N_ELEMENTS (ents)), "inside hardlink: write tar");
+  }
+  ok = extract_all (tar4, dest4, &error);
+  if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+  {
+    gchar *a = g_build_filename (dest4, "a.txt", NULL), *l = g_build_filename (dest4, "lnk-a", NULL);
+    CHECK (ok && same_inode (a, l), "inside hardlink: link through an inside symlink works");
+    g_free (a); g_free (l);
+  }
+
+  g_free (saved_copy); g_free (zip3); g_free (pre3); g_free (dest3);
+  g_free (tar4); g_free (dest4);
+  g_free (keep); g_free (dest2); g_free (pre); g_free (tar2);
+  g_free (outside); g_free (secret); g_free (tar); g_free (dest);
+}
+
+/* Issue 4: folders were created with g_mkdir_with_parents() *before*
+ * the realpath() check, so "lnk -> outside" + "lnk/a/b/c" left a/b
+ * behind in outside. Symlinks that stay inside must keep working. */
+static void run_mkdir_containment_checks (const gchar *root) {
+  GError *error = NULL;
+  gchar *outside = g_build_filename (root, "mk-outside", NULL);
+  gchar *tar = g_build_filename (root, "mk-attack.tar", NULL);
+  gchar *dest = g_build_filename (root, "mk-out", NULL);
+  gchar *leaked = g_build_filename (outside, "a", NULL);
+  gchar *leaked_dir = g_build_filename (outside, "evil", NULL);
+  gboolean ok;
+
+  g_mkdir_with_parents (outside, 0755);
+  {
+    TarEnt ents[] = {
+      { "lnk",         NULL,   outside, NULL, FALSE },
+      { "lnk/a/b/c.txt", "x\n", NULL,   NULL, FALSE },   /* prepare_target() */
+    };
+    CHECK (write_tar (tar, ents, G_N_ELEMENTS (ents)), "mkdir attack: write tar (file)");
+  }
+  ok = extract_all (tar, dest, &error);
+  CHECK (!ok, "mkdir attack: file below a symlinked folder is refused");
+  if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+  CHECK (!g_file_test (leaked, G_FILE_TEST_EXISTS), "mkdir attack: no folder created outside (file entry)");
+
+  {
+    TarEnt ents[] = {
+      { "lnk",       NULL, outside, NULL, FALSE },
+      { "lnk/evil/deeper/", NULL, NULL, NULL, TRUE },     /* make_directory_target() */
+    };
+    CHECK (write_tar (tar, ents, G_N_ELEMENTS (ents)), "mkdir attack: write tar (dir)");
+  }
+  ok = extract_all (tar, dest, &error);
+  CHECK (!ok, "mkdir attack: folder entry below a symlinked folder is refused");
+  if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+  CHECK (!g_file_test (leaked_dir, G_FILE_TEST_EXISTS), "mkdir attack: no folder created outside (dir entry)");
+
+  /* Parallel path: extract_parallel() pre-creates the parents of all
+   * regular files. A symlink already sitting in the destination must
+   * not redirect that. */
+  {
+    gchar *pdest = g_build_filename (root, "mk-out-par", NULL);
+    gchar *plnk = g_build_filename (pdest, "lnk", NULL);
+    gchar *zip = g_build_filename (root, "mk-attack.zip", NULL);
+    gchar *pleaked = g_build_filename (outside, "p", NULL);
+    const gchar *saved = g_getenv ("ARCHIMEDES_EXTRACT_THREADS");
+    gchar *saved_copy = g_strdup (saved);
+    ZipSpec specs[] = {
+      { "one.txt", "1\n", NULL },
+      { "two.txt", "2\n", NULL },
+      { "lnk/p/q/three.txt", "3\n", NULL },
+    };
+    g_mkdir_with_parents (pdest, 0755);
+    CHECK (symlink (outside, plnk) == 0, "mkdir attack (parallel): plant symlink in destination");
+    write_zip (zip, specs, G_N_ELEMENTS (specs));
+    g_setenv ("ARCHIMEDES_EXTRACT_THREADS", "3", TRUE);
+    ok = extract_all (zip, pdest, &error);
+    if (saved_copy) g_setenv ("ARCHIMEDES_EXTRACT_THREADS", saved_copy, TRUE); else g_unsetenv ("ARCHIMEDES_EXTRACT_THREADS");
+    CHECK (!ok, "mkdir attack (parallel): refused");
+    if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+    CHECK (!g_file_test (pleaked, G_FILE_TEST_EXISTS), "mkdir attack (parallel): no folder created outside");
+    g_free (saved_copy); g_free (pleaked); g_free (zip); g_free (plnk); g_free (pdest);
+  }
+
+  /* Symlinks that stay inside the destination keep working, for
+   * files, folders and nested folders. */
+  {
+    gchar *idest = g_build_filename (root, "mk-out-inside", NULL);
+    gchar *itar = g_build_filename (root, "mk-inside.tar", NULL);
+    TarEnt ents[] = {
+      { "real/",          NULL,   NULL,   NULL, TRUE },
+      { "d",              NULL,   ".",    NULL, FALSE },
+      { "to-real",        NULL,   "real", NULL, FALSE },
+      { "d/sub/",         NULL,   NULL,   NULL, TRUE },
+      { "d/sub/f.txt",    "f\n",  NULL,   NULL, FALSE },
+      { "to-real/g/h.txt", "h\n", NULL,   NULL, FALSE },
+      { "d/to-real/i.txt", "i\n", NULL,   NULL, FALSE },
+    };
+    CHECK (write_tar (itar, ents, G_N_ELEMENTS (ents)), "inside symlink: write tar");
+    ok = extract_all (itar, idest, &error);
+    CHECK (ok, "inside symlink: extraction succeeds");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    gchar *p1 = g_build_filename (idest, "sub", "f.txt", NULL);
+    gchar *p2 = g_build_filename (idest, "real", "g", "h.txt", NULL);
+    gchar *p3 = g_build_filename (idest, "real", "i.txt", NULL);
+    CHECK (g_file_test (p1, G_FILE_TEST_IS_REGULAR), "inside symlink: d/sub/f.txt landed in sub/f.txt");
+    CHECK (g_file_test (p2, G_FILE_TEST_IS_REGULAR), "inside symlink: to-real/g/h.txt landed in real/g/h.txt");
+    CHECK (g_file_test (p3, G_FILE_TEST_IS_REGULAR), "inside symlink: d/to-real/i.txt landed in real/i.txt");
+    g_free (p1); g_free (p2); g_free (p3); g_free (itar); g_free (idest);
+  }
+
+  g_free (leaked_dir); g_free (leaked); g_free (outside); g_free (tar); g_free (dest);
+}
+
+/* Issue 2: libarchive does not encrypt 7z. The format must not offer a
+ * password and the backend must refuse one instead of writing an
+ * unencrypted archive. */
+static void run_7z_password_checks (const gchar *root, const gchar *fa) {
+  GError *error = NULL;
+  Wait w = { NULL };
+  const FrFormatInfo *info = fr_archive_format_info_by_id ("7zip");
+  gchar *path = g_build_filename (root, "pw.7z", NULL);
+  GFile *f = g_file_new_for_path (path);
+  gboolean ok;
+
+  CHECK (info != NULL && !info->can_encrypt, "7z: format table does not offer encryption");
+  info = fr_archive_format_info_by_id ("zip");
+  CHECK (info != NULL && info->can_encrypt, "7z: zip still offers encryption");
+
+  /* create with a password: must fail, nothing usable left behind */
+  {
+    FrArchive *ar = fr_archive_new ();
+    FrArchiveOptions *opt = fr_archive_options_new ("7zip", 6, "s3cret");
+    fr_archive_create_async (ar, f, opt, NULL, wait_cb, &w);
+    g_main_loop_run (loop);
+    ok = fr_archive_create_finish (ar, w.result, &error);
+    g_clear_object (&w.result);
+    CHECK (!ok && error != NULL, "7z: creating with a password is refused");
+    if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+    fr_archive_options_free (opt);
+    g_object_unref (ar);
+  }
+  g_unlink (path);
+
+  /* create without a password, then add with a password set on the
+   * object: must fail and leave the archive as it was */
+  {
+    FrArchive *ar = fr_archive_new ();
+    FrArchiveOptions *opt = fr_archive_options_new ("7zip", 6, NULL);
+    fr_archive_create_async (ar, f, opt, NULL, wait_cb, &w);
+    g_main_loop_run (loop);
+    ok = fr_archive_create_finish (ar, w.result, &error);
+    g_clear_object (&w.result);
+    CHECK (ok, "7z: creating without a password works");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    fr_archive_set_password (ar, "s3cret");
+    GList *files = g_list_append (NULL, g_file_new_for_path (fa));
+    ok = add_sync (ar, files, "", NULL, NULL, NULL, &error);
+    CHECK (!ok && error != NULL, "7z: adding with a password is refused");
+    if (error) { printf ("  (expected) err=%s\n", error->message); g_clear_error (&error); }
+    g_list_free_full (files, g_object_unref);
+    fr_archive_set_password (ar, NULL);
+    CHECK (load_sync (ar, NULL, &error) && fr_archive_get_file_count (ar) == 0, "7z: archive left untouched after the refused add");
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    fr_archive_options_free (opt);
+    g_object_unref (ar);
+  }
+  g_object_unref (f); g_free (path);
+}
+
+/* Issue 3: deleting or renaming the source of tar hard links. */
+static void run_tar_hardlink_edit_checks (const gchar *root) {
+  GError *error = NULL;
+  static const TarEnt ents[] = {
+    { "a.txt",     "hello\n", NULL, NULL,        FALSE },
+    { "l1",        NULL,      NULL, "a.txt",     FALSE },
+    { "l2",        NULL,      NULL, "a.txt",     FALSE },
+    { "sub/",      NULL,      NULL, NULL,        TRUE  },
+    { "sub/s.txt", "sss\n",   NULL, NULL,        FALSE },
+    { "sub/l3",    NULL,      NULL, "sub/s.txt", FALSE },
+  };
+  const gchar *cases[] = { "delete-source", "rename-source", "rename-folder", "delete-link" };
+
+  for (guint c = 0; c < G_N_ELEMENTS (cases); c++) {
+    gchar *tar = g_strdup_printf ("%s/hl-edit-%s.tar", root, cases[c]);
+    gchar *dest = g_strdup_printf ("%s/hl-edit-%s-out", root, cases[c]);
+    gchar *msg;
+    FrArchive *ar = fr_archive_new ();
+    GFile *f = g_file_new_for_path (tar);
+    gboolean ok;
+
+    msg = g_strdup_printf ("hl-edit %s: write tar", cases[c]);
+    CHECK (write_tar (tar, ents, G_N_ELEMENTS (ents)), msg); g_free (msg);
+    fr_archive_set_file (ar, f);
+    ok = load_sync (ar, NULL, &error);
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    if (ok) {
+      switch (c) {
+        case 0: ok = delete_sync (ar, "a.txt", &error); break;
+        case 1: ok = rename_sync (ar, "a.txt", "b.txt", &error); break;
+        case 2: ok = rename_sync (ar, "sub", "sub2", &error); break;
+        default: ok = delete_sync (ar, "l1", &error); break;
+      }
+    }
+    msg = g_strdup_printf ("hl-edit %s: operation succeeds", cases[c]);
+    CHECK (ok, msg); g_free (msg);
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+    g_object_unref (f); g_object_unref (ar);
+
+    ok = extract_all (tar, dest, &error);
+    msg = g_strdup_printf ("hl-edit %s: extraction of the edited tar succeeds", cases[c]);
+    CHECK (ok, msg); g_free (msg);
+    if (error) { printf ("  err=%s\n", error->message); g_clear_error (&error); }
+
+    gchar *a = g_build_filename (dest, "a.txt", NULL);
+    gchar *b = g_build_filename (dest, "b.txt", NULL);
+    gchar *l1 = g_build_filename (dest, "l1", NULL);
+    gchar *l2 = g_build_filename (dest, "l2", NULL);
+    gchar *got1 = read_small (l1), *got2 = read_small (l2);
+    switch (c) {
+      case 0:  /* a.txt gone: data lives in l1, l2 linked to it */
+        CHECK (!g_file_test (a, G_FILE_TEST_EXISTS), "hl-edit delete-source: a.txt is gone");
+        CHECK (g_strcmp0 (got1, "hello\n") == 0, "hl-edit delete-source: l1 kept the data");
+        CHECK (g_strcmp0 (got2, "hello\n") == 0 && same_inode (l1, l2), "hl-edit delete-source: l2 is a hard link to l1");
+        break;
+      case 1:  /* a.txt -> b.txt: links follow */
+        CHECK (!g_file_test (a, G_FILE_TEST_EXISTS) && g_file_test (b, G_FILE_TEST_IS_REGULAR), "hl-edit rename-source: b.txt exists");
+        CHECK (g_strcmp0 (got1, "hello\n") == 0 && same_inode (b, l1), "hl-edit rename-source: l1 links to b.txt");
+        CHECK (g_strcmp0 (got2, "hello\n") == 0 && same_inode (b, l2), "hl-edit rename-source: l2 links to b.txt");
+        break;
+      case 2: {  /* sub -> sub2: sub2/l3 links to sub2/s.txt */
+        gchar *s = g_build_filename (dest, "sub2", "s.txt", NULL);
+        gchar *l3 = g_build_filename (dest, "sub2", "l3", NULL);
+        gchar *got3 = read_small (l3);
+        CHECK (g_strcmp0 (got3, "sss\n") == 0 && same_inode (s, l3), "hl-edit rename-folder: sub2/l3 links to sub2/s.txt");
+        CHECK (same_inode (a, l1) && same_inode (a, l2), "hl-edit rename-folder: untouched links still fine");
+        g_free (s); g_free (l3); g_free (got3);
+        break;
+      }
+      default:  /* l1 gone: a.txt and l2 intact */
+        CHECK (!g_file_test (l1, G_FILE_TEST_EXISTS), "hl-edit delete-link: l1 is gone");
+        CHECK (g_strcmp0 (got2, "hello\n") == 0 && same_inode (a, l2), "hl-edit delete-link: l2 still links to a.txt");
+        break;
+    }
+    g_free (got1); g_free (got2);
+    g_free (a); g_free (b); g_free (l1); g_free (l2);
+    g_free (tar); g_free (dest);
+  }
+}
+
 /* Lists "path\tsize\tsha256-of-extracted" for every entry, sorted, so two
  * archives can be compared regardless of how they were produced. */
 static gchar *archive_fingerprint (const gchar *archive, const gchar *dest) {
@@ -1293,6 +1697,12 @@ int main (void) {
   run_collect_checks(root);
   run_sparse_checks(root);
   run_parallel_checks(root);
+
+  /* ---- containment fixes: hard links, symlinked folders, 7z password */
+  run_hardlink_containment_checks(root);
+  run_mkdir_containment_checks(root);
+  run_7z_password_checks(root, fa);
+  run_tar_hardlink_edit_checks(root);
 
   /* ---- Iteration C: threaded xz, ZIP fast path ------------------- */
   run_xz_checks(root);

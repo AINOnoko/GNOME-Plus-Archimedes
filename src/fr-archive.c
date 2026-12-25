@@ -131,7 +131,9 @@ get_formats (guint *len)
 {
   static FrFormatInfo formats[] = {
     { "zip",     NULL, ".zip",     "zip",    NULL,    TRUE,  TRUE  },
-    { "7zip",    NULL, ".7z",      "7zip",   NULL,    TRUE,  TRUE  },
+    /* libarchive's 7z writer has no encryption: a password would be
+     * accepted and silently ignored, so 7z must not offer one. */
+    { "7zip",    NULL, ".7z",      "7zip",   NULL,    TRUE,  FALSE },
     { "tar",     NULL, ".tar",     "gnutar", NULL,    TRUE,  FALSE },
     { "tar.gz",  NULL, ".tar.gz",  "gnutar", "gzip",  TRUE,  FALSE },
     { "tar.xz",  NULL, ".tar.xz",  "gnutar", "xz",    TRUE,  FALSE },
@@ -578,47 +580,91 @@ open_read_archive (const gchar  *path,
   return a;
 }
 
-static void
+/* Configure a write handle for `format`. Every libarchive call that
+ * can refuse (unknown format/filter, password on a format that cannot
+ * encrypt, encryption not compiled in, invalid level) is an error:
+ * a password that was quietly dropped would hand the user an
+ * unencrypted archive that they believe to be protected. */
+static gboolean
 setup_write_archive (struct archive       *a,
                      const FrFormatInfo   *format,
                      gint                  compression_level,
-                     const gchar          *password)
+                     const gchar          *password,
+                     GError              **error)
 {
-  archive_write_set_format_by_name (a, format->write_format);
+  if (archive_write_set_format_by_name (a, format->write_format) != ARCHIVE_OK)
+    {
+      set_libarchive_error (error, a, _("Could not write the archive"));
+      return FALSE;
+    }
   if (format->write_filter != NULL)
     {
-      archive_write_add_filter_by_name (a, format->write_filter);
+      if (archive_write_add_filter_by_name (a, format->write_filter) != ARCHIVE_OK)
+        {
+          set_libarchive_error (error, a, _("Could not write the archive"));
+          return FALSE;
+        }
       /* xz and zstd compress in parallel when asked to; "0" means
-       * one worker per core. Other filters ignore the option (it
-       * returns ARCHIVE_WARN, which is harmless here). Threaded xz
-       * also writes multi-block streams, the only kind that
-       * xz -T / liblzma can later decompress in parallel. */
+       * one worker per core (a liblzma without threading support
+       * stays single-threaded, the option is still accepted).
+       * Threaded xz also writes multi-block streams, the only kind
+       * that xz -T / liblzma can later decompress in parallel. */
       if (g_strcmp0 (format->write_filter, "xz") == 0 ||
           g_strcmp0 (format->write_filter, "zstd") == 0)
-        archive_write_set_filter_option (a, format->write_filter,
-                                         "threads", "0");
+        {
+          if (archive_write_set_filter_option (a, format->write_filter,
+                                               "threads", "0") != ARCHIVE_OK)
+            {
+              set_libarchive_error (error, a, _("Could not write the archive"));
+              return FALSE;
+            }
+        }
     }
 
   if (password != NULL && password[0] != '\0')
     {
-      archive_write_set_passphrase (a, password);
-      /* Best-effort encryption options; unsupported combinations
-       * are simply ignored by libarchive. */
-      archive_write_set_option (a, "zip", "encryption", "aes256");
-      archive_write_set_option (a, "7zip", "encryption", "aes256");
+      if (!format->can_encrypt)
+        {
+          g_set_error (error, FR_ARCHIVE_ERROR,
+                       FR_ARCHIVE_ERROR_UNSUPPORTED_FORMAT,
+                       _("Archives of this format cannot be encrypted: %s"),
+                       format->label);
+          return FALSE;
+        }
+      if (archive_write_set_passphrase (a, password) != ARCHIVE_OK ||
+          archive_write_set_format_option (a, format->write_format,
+                                           "encryption", "aes256") != ARCHIVE_OK)
+        {
+          set_libarchive_error (error, a,
+                                _("Could not set up the encryption"));
+          return FALSE;
+        }
     }
 
   if (compression_level >= 0)
     {
       gchar level[16];
+      int r = ARCHIVE_OK;
 
+      /* The level belongs to whoever compresses: the filter when
+       * there is one, the format for zip and 7z. Plain tar has no
+       * level at all (libarchive answers "Undefined option" with
+       * ARCHIVE_FAILED to any option it does not know, so asking
+       * blindly is not an option). */
       g_snprintf (level, sizeof (level), "%d", compression_level);
-      archive_write_set_option (a, format->write_format,
-                                "compression-level", level);
       if (format->write_filter != NULL)
-        archive_write_set_option (a, format->write_filter,
-                                  "compression-level", level);
+        r = archive_write_set_filter_option (a, format->write_filter,
+                                             "compression-level", level);
+      else if (g_strcmp0 (format->write_format, "gnutar") != 0)
+        r = archive_write_set_format_option (a, format->write_format,
+                                             "compression-level", level);
+      if (r != ARCHIVE_OK)
+        {
+          set_libarchive_error (error, a, _("Could not write the archive"));
+          return FALSE;
+        }
     }
+  return TRUE;
 }
 
 static guint64
@@ -1390,8 +1436,12 @@ create_archive_sync (const gchar          *path,
     }
 
   a = archive_write_new ();
-  setup_write_archive (a, format, options->compression_level,
-                       options->password);
+  if (!setup_write_archive (a, format, options->compression_level,
+                            options->password, error))
+    {
+      archive_write_free (a);
+      return FALSE;
+    }
   r = archive_write_open_filename (a, path);
   if (r != ARCHIVE_OK)
     {
@@ -1600,15 +1650,156 @@ set_escape_error (GError **error, const gchar *entry)
                  "of the destination folder"), entry);
 }
 
+/* The part of the canonical path `canonical` below the lexical root
+ * ("" for the root itself). `canonical` must already have passed
+ * path_is_inside(). */
+static const gchar *
+path_below_root (const ExtractRoot *root, const gchar *canonical)
+{
+  const gchar *rel = canonical + strlen (root->root_lexical);
+
+  while (*rel == '/')
+    rel++;
+  return rel;
+}
+
+/* Open the folder `rel` (lexical components below the destination,
+ * no "." or ".."), creating the components that do not exist yet, one
+ * at a time, never through a symbolic link that leaves the
+ * destination.
+ *
+ * Every component is opened with O_NOFOLLOW from the fd of the
+ * previous one. A missing component is created with mkdirat() on that
+ * fd, so the mkdir can never be redirected by a link. A component that
+ * is a symbolic link is followed only when its real target is a folder
+ * inside realpath(destination) — "d -> ." style links that stay inside
+ * keep working, "lnk -> /home/victim" is refused before anything is
+ * created.
+ *
+ * Returns an O_DIRECTORY fd of the final folder, or -1 with `error`
+ * set. */
+static int
+open_dir_inside_root (const ExtractRoot *root,
+                      const gchar       *rel,
+                      const gchar       *entry,
+                      GError           **error)
+{
+  gchar **parts;
+  GString *walked;        /* lexical path of the component at hand  */
+  int fd;
+
+  fd = open (root->root_real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd < 0)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   _("Could not create the folder “%s”: %s"),
+                   root->root_real, g_strerror (errno));
+      return -1;
+    }
+
+  parts = g_strsplit (rel, "/", -1);
+  walked = g_string_new (root->root_lexical);
+  for (guint i = 0; parts[i] != NULL; i++)
+    {
+      const gchar *comp = parts[i];
+      int next;
+
+      if (comp[0] == '\0' || g_strcmp0 (comp, ".") == 0)
+        continue;
+      if (g_strcmp0 (comp, "..") == 0)
+        {
+          set_escape_error (error, entry);
+          goto fail;
+        }
+      if (walked->len == 0 || walked->str[walked->len - 1] != '/')
+        g_string_append_c (walked, '/');
+      g_string_append (walked, comp);
+
+      next = openat (fd, comp, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      if (next < 0 && errno == ENOENT)
+        {
+          if (mkdirat (fd, comp, 0755) != 0 && errno != EEXIST)
+            {
+              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                           _("Could not create the folder “%s”: %s"),
+                           walked->str, g_strerror (errno));
+              goto fail;
+            }
+          next = openat (fd, comp,
+                         O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        }
+      if (next < 0 && (errno == ELOOP || errno == ENOTDIR))
+        {
+          struct stat st;
+
+          if (fstatat (fd, comp, &st, AT_SYMLINK_NOFOLLOW) == 0 &&
+              S_ISLNK (st.st_mode))
+            {
+              /* A symbolic link: follow it only if it really stays
+               * inside the destination. */
+              gchar *real = resolve_real_path (walked->str);
+
+              if (real == NULL || !path_is_inside (real, root->root_real))
+                {
+                  g_free (real);
+                  set_escape_error (error, entry);
+                  goto fail;
+                }
+              next = open (real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+              g_free (real);
+            }
+        }
+      if (next < 0)
+        {
+          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                       _("Could not create the folder “%s”: %s"),
+                       walked->str, g_strerror (errno));
+          goto fail;
+        }
+      close (fd);
+      fd = next;
+    }
+  g_strfreev (parts);
+  g_string_free (walked, TRUE);
+  return fd;
+
+fail:
+  close (fd);
+  g_strfreev (parts);
+  g_string_free (walked, TRUE);
+  return -1;
+}
+
+/* Create (if needed) the folder at `canonical`, which must already
+ * have passed the lexical containment check, walking it component by
+ * component (see open_dir_inside_root()). */
+static gboolean
+make_dirs_inside_root (const ExtractRoot *root,
+                       const gchar       *canonical,
+                       const gchar       *entry,
+                       GError           **error)
+{
+  int fd = open_dir_inside_root (root, path_below_root (root, canonical),
+                                 entry, error);
+
+  if (fd < 0)
+    return FALSE;
+  close (fd);
+  return TRUE;
+}
+
 /* Validate one target path and create its parent folder.
  *
- * Two independent checks: the *lexical* one rejects targets that
- * do not start with the destination (e.g. "../" tricks that
- * slipped past the UI), the *physical* one resolves the parent
- * folder with realpath() and rejects it if it is not below the
- * real destination — that is what stops the classic attack where
- * the archive first ships a symlink "x -> /home/victim" and then
- * a file "x/.bashrc".
+ * Three checks: the *lexical* one rejects targets that do not start
+ * with the destination (e.g. "../" tricks that slipped past the UI);
+ * the parent folders are then created *component by component*
+ * (open_dir_inside_root(): O_NOFOLLOW + mkdirat, a symlink is only
+ * followed when it stays inside), so nothing is ever created through
+ * a link that leaves the destination; finally the *physical* check
+ * resolves the parent with realpath() and rejects it if it is not
+ * below the real destination — that is what stops the classic attack
+ * where the archive first ships a symlink "x -> /home/victim" and
+ * then a file "x/.bashrc".
  *
  * Returns the canonical target (to be freed) or NULL. */
 static gchar *
@@ -1629,11 +1820,8 @@ prepare_target (const ExtractRoot *root,
     }
 
   parent = g_path_get_dirname (canonical);
-  if (g_mkdir_with_parents (parent, 0755) != 0)
+  if (!make_dirs_inside_root (root, parent, entry, error))
     {
-      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                   _("Could not create the folder “%s”: %s"),
-                   parent, g_strerror (errno));
       g_free (parent);
       g_free (canonical);
       return NULL;
@@ -1651,23 +1839,43 @@ prepare_target (const ExtractRoot *root,
   return canonical;
 }
 
-/* If something already sits at `target` and it is a symlink, remove
- * it: a regular file must never be written *through* a link. */
-static gboolean
-remove_existing_symlink (const gchar *target, GError **error)
+/* Create the regular file `target` for writing. Whatever already sits
+ * there is unlinked first and the file is created with O_EXCL, so an
+ * extraction never writes *into* an existing inode: not through a
+ * symbolic link planted at the path, and not into a file that is
+ * hard-linked from somewhere else (an archive can plant such a link
+ * itself: "x -> ../victim" as a hard link, then "x" as a file).
+ * Returns the fd or -1 with `error` set. */
+static int
+open_fresh_file (const gchar *target, GError **error)
 {
-  struct stat st;
-
-  if (lstat (target, &st) != 0)
-    return TRUE;            /* nothing there, fine */
-  if (S_ISLNK (st.st_mode) && g_unlink (target) != 0)
+  for (guint attempt = 0; attempt < 2; attempt++)
     {
-      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                   _("Could not replace “%s”: %s"),
-                   target, g_strerror (errno));
-      return FALSE;
+      struct stat st;
+      int fd = open (target,
+                     O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                     0644);
+
+      if (fd >= 0)
+        return fd;
+      if (errno != EEXIST || attempt > 0)
+        break;
+      if (lstat (target, &st) == 0 && S_ISDIR (st.st_mode))
+        {
+          errno = EISDIR;
+          break;
+        }
+      if (unlink (target) != 0 && errno != ENOENT)
+        {
+          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                       _("Could not replace “%s”: %s"),
+                       target, g_strerror (errno));
+          return -1;
+        }
     }
-  return TRUE;
+  g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+               _("Could not write “%s”: %s"), target, g_strerror (errno));
+  return -1;
 }
 
 static void
@@ -1873,18 +2081,11 @@ write_entry_data (struct archive     *a,
   gboolean have_prev_window = FALSE;
   int fd, r;
 
-  if (!remove_existing_symlink (target, error))
-    return FALSE;
-
-  /* O_NOFOLLOW: never follow a link planted at the final path. */
-  fd = open (target, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC,
-             0644);
+  /* A fresh inode, always: never write into whatever is already
+   * there (see open_fresh_file()). */
+  fd = open_fresh_file (target, error);
   if (fd < 0)
-    {
-      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                   _("Could not write “%s”: %s"), target, g_strerror (errno));
-      return FALSE;
-    }
+    return FALSE;
 
   if (archive_entry_size_is_set (entry) && archive_entry_size (entry) > 0)
     {
@@ -2022,9 +2223,10 @@ typedef struct
   ProgressSink  sink;
 } ExtractCtx;
 
-/* Create a directory entry's target and make sure it really ended up
- * below the destination (a pre-existing symlink at that path would
- * have redirected the mkdir). */
+/* Create a directory entry's target, component by component (no
+ * mkdir through a link that leaves the destination), and make sure it
+ * really ended up below the destination (a pre-existing symlink at
+ * that path would have redirected the mkdir). */
 static gboolean
 make_directory_target (const ExtractCtx *ctx,
                        const gchar      *target,
@@ -2033,13 +2235,8 @@ make_directory_target (const ExtractCtx *ctx,
 {
   gchar *real;
 
-  if (g_mkdir_with_parents (target, 0755) != 0)
-    {
-      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                   _("Could not create the folder “%s”: %s"),
-                   target, g_strerror (errno));
-      return FALSE;
-    }
+  if (!make_dirs_inside_root (&ctx->root, target, key, error))
+    return FALSE;
   real = resolve_real_path (target);
   if (real == NULL || !path_is_inside (real, ctx->root.root_real))
     {
@@ -2118,7 +2315,7 @@ extract_entry (ExtractCtx           *ctx,
        * extracted original, which must be part of this run. */
       gchar *source_key = normalized_entry_path (hardlink);
       FrExtractItem *source_item = NULL;
-      gchar *source_canonical;
+      gchar *source_canonical, *source_real = NULL;
       gboolean inside;
 
       if (source_key != NULL)
@@ -2133,24 +2330,42 @@ extract_entry (ExtractCtx           *ctx,
           goto out;
         }
       /* The link source must live inside the destination too;
-       * otherwise an archive could pull arbitrary files in. */
+       * otherwise an archive could pull arbitrary files in. The
+       * lexical check is not enough: with "lnk -> /home/victim" the
+       * path "lnk/secret" looks fine but link() would follow the
+       * symlink. So the *real* path of the source must be a regular
+       * file below the real destination, and that is what gets
+       * linked. */
       source_canonical = g_canonicalize_filename (source_item->target_path,
                                                   ctx->root.root_lexical);
       inside = path_is_inside (source_canonical, ctx->root.root_lexical);
+      if (inside)
+        {
+          struct stat st;
+
+          source_real = resolve_real_path (source_canonical);
+          inside = source_real != NULL &&
+                   path_is_inside (source_real, ctx->root.root_real) &&
+                   g_strcmp0 (source_real, ctx->root.root_real) != 0 &&
+                   lstat (source_real, &st) == 0 && S_ISREG (st.st_mode);
+        }
       g_free (source_canonical);
       if (!inside)
         {
+          g_free (source_real);
           set_escape_error (error, key);
           goto out;
         }
       g_unlink (target);
-      if (link (source_item->target_path, target) != 0)
+      if (link (source_real, target) != 0)
         {
           g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
                        _("Could not create link “%s”: %s"),
                        key, g_strerror (errno));
+          g_free (source_real);
           goto out;
         }
+      g_free (source_real);
     }
   else if (filetype == AE_IFREG)
     {
@@ -3355,7 +3570,7 @@ extract_parallel (ExtractCtx   *ctx,
   Worker *workers;
   gboolean ok = FALSE;
   GHashTableIter it;
-  gpointer k;
+  gpointer k, v;
 
   /* ---- phase 1: preparation (single-threaded) ------------------ */
   work = g_array_new (FALSE, FALSE, sizeof (WorkItem));
@@ -3413,24 +3628,23 @@ extract_parallel (ExtractCtx   *ctx,
           parent = g_path_get_dirname (canonical);
           g_free (canonical);
           if (!g_hash_table_contains (parents, parent))
-            g_hash_table_add (parents, parent);
+            g_hash_table_insert (parents, parent, (gpointer) key);
           else
             g_free (parent);
         }
     }
-  /* Parent folders of all regular files, once each. The workers still
+  /* Parent folders of all regular files, once each, created the same
+   * careful way as everywhere else (component by component, never
+   * through a link that leaves the destination). The workers still
    * run the full (lexical + realpath) containment check on them
    * before writing anything. */
   g_hash_table_iter_init (&it, parents);
-  while (g_hash_table_iter_next (&it, &k, NULL))
+  while (g_hash_table_iter_next (&it, &k, &v))
     {
-      if (g_mkdir_with_parents (k, 0755) != 0)
-        {
-          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                       _("Could not create the folder “%s”: %s"),
-                       (const gchar *) k, g_strerror (errno));
-          goto out_tables;
-        }
+      /* v: the key of (one of) the files below this parent, for the
+       * error message. */
+      if (!make_dirs_inside_root (&ctx->root, k, v, error))
+        goto out_tables;
     }
 
   /* ---- LPT assignment ------------------------------------------ */
@@ -4279,6 +4493,112 @@ out:
   return ok;
 }
 
+/* --- tar hard links across delete / rename ------------------------
+ *
+ * A tar hard-link entry carries no data, only the name of an earlier
+ * entry. Dropping or renaming that earlier entry would leave the
+ * links dangling, so:
+ *
+ *  - a deleted source whose links survive is written once more under
+ *    the name of its first surviving link (the "promoted" link, which
+ *    gets the data), and the other links are pointed at it;
+ *  - a renamed source (directly or through its folder) has its links
+ *    pointed at the new name.
+ *
+ * Deletion needs to know about the links *before* the source goes by,
+ * hence a header-only pre-scan. It is only done when something is
+ * deleted or renamed and the format can carry hard links. */
+typedef struct
+{
+  GHashTable *survivors;   /* deleted source key -> first surviving link key */
+  GHashTable *promoted;    /* link key that took over the data -> NULL      */
+} HardlinkPlan;
+
+static gchar *
+entry_hardlink_key (struct archive_entry *entry)
+{
+  const gchar *hardlink = archive_entry_hardlink_utf8 (entry);
+
+  if (hardlink == NULL)
+    hardlink = archive_entry_hardlink (entry);
+  return hardlink != NULL ? normalized_entry_path (hardlink) : NULL;
+}
+
+static gboolean
+hardlink_plan_build (RewriteTaskData *data,
+                     HardlinkPlan    *plan,
+                     GError         **error)
+{
+  struct archive *ra;
+  struct archive_entry *entry;
+  int r;
+
+  plan->survivors = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+  plan->promoted = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+  if ((g_hash_table_size (data->excludes) == 0 && data->exclude_dirs->len == 0) ||
+      g_strcmp0 (data->format->write_format, "zip") == 0 ||
+      g_strcmp0 (data->format->write_format, "7zip") == 0)
+    return TRUE;                        /* nothing to plan for */
+
+  ra = open_read_archive (data->archive_path, data->password,
+                          data->cancellable, error);
+  if (ra == NULL)
+    return FALSE;
+  while ((r = archive_read_next_header (ra, &entry)) == ARCHIVE_OK)
+    {
+      const gchar *pathname;
+      gchar *key, *source;
+
+      if (check_cancelled (data->cancellable, error))
+        {
+          archive_read_free (ra);
+          return FALSE;
+        }
+      source = entry_hardlink_key (entry);
+      if (source == NULL)
+        continue;
+      pathname = archive_entry_pathname_utf8 (entry);
+      if (pathname == NULL)
+        pathname = archive_entry_pathname (entry);
+      key = normalized_entry_path (pathname);
+      if (key != NULL && !entry_is_excluded (data, key) &&
+          entry_is_excluded (data, source) &&
+          !g_hash_table_contains (plan->survivors, source))
+        {
+          g_hash_table_insert (plan->survivors, source, key);
+          g_hash_table_add (plan->promoted, g_strdup (key));
+          continue;                     /* both strings now owned */
+        }
+      g_free (key);
+      g_free (source);
+    }
+  if (r != ARCHIVE_EOF)
+    {
+      set_libarchive_error (error, ra, _("Error while reading the archive"));
+      archive_read_free (ra);
+      return FALSE;
+    }
+  archive_read_free (ra);
+  return TRUE;
+}
+
+static void
+hardlink_plan_clear (HardlinkPlan *plan)
+{
+  g_clear_pointer (&plan->survivors, g_hash_table_destroy);
+  g_clear_pointer (&plan->promoted, g_hash_table_destroy);
+}
+
+/* Final name of an entry key after the pending renames. */
+static gchar *
+rewritten_name (RewriteTaskData *data, const gchar *key)
+{
+  gchar *renamed = entry_renamed_path (data, key);
+
+  return renamed != NULL ? renamed : g_strdup (key);
+}
+
 static gboolean
 rewrite_archive_sync (RewriteTaskData *data, GError **error)
 {
@@ -4290,6 +4610,7 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
   guint64 done = 0;
   struct stat original_st;
   LibarchiveSink sink;
+  HardlinkPlan plan = { NULL, NULL };
 
   if (data->format == NULL || !data->format->writable)
     {
@@ -4324,6 +4645,12 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
       }
   }
 
+  if (!hardlink_plan_build (data, &plan, error))
+    {
+      hardlink_plan_clear (&plan);
+      return FALSE;
+    }
+
   tmp_path = g_strconcat (data->archive_path, ".XXXXXX", NULL);
   tmp_fd = g_mkstemp (tmp_path);
   if (tmp_fd < 0)
@@ -4332,6 +4659,7 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
                    _("Could not create a temporary file: %s"),
                    g_strerror (errno));
       g_free (tmp_path);
+      hardlink_plan_clear (&plan);
       return FALSE;
     }
   close (tmp_fd);
@@ -4349,12 +4677,21 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
     {
       g_unlink (tmp_path);
       g_free (tmp_path);
+      hardlink_plan_clear (&plan);
       return FALSE;
     }
 
   wa = archive_write_new ();
-  setup_write_archive (wa, data->format, data->compression_level,
-                       data->password);
+  if (!setup_write_archive (wa, data->format, data->compression_level,
+                            data->password, error))
+    {
+      archive_read_free (ra);
+      archive_write_free (wa);
+      g_unlink (tmp_path);
+      g_free (tmp_path);
+      hardlink_plan_clear (&plan);
+      return FALSE;
+    }
   r = archive_write_open_filename (wa, tmp_path);
   if (r != ARCHIVE_OK)
     {
@@ -4363,6 +4700,7 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
       archive_write_free (wa);
       g_unlink (tmp_path);
       g_free (tmp_path);
+      hardlink_plan_clear (&plan);
       return FALSE;
     }
 
@@ -4372,6 +4710,7 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
       const gchar *pathname = archive_entry_pathname_utf8 (entry);
       gchar *key;
       gchar *new_name;
+      gchar *link_source;
 
       if (check_cancelled (data->cancellable, error))
         goto cleanup;
@@ -4384,21 +4723,62 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
       if (key == NULL)
         key = g_strdup ("");
 
+      link_source = entry_hardlink_key (entry);
       if (key[0] != '\0' && entry_is_excluded (data, key))
         {
+          const gchar *promoted = g_hash_table_lookup (plan.survivors, key);
+
+          if (promoted == NULL || link_source != NULL)
+            {
+              g_free (link_source);
+              g_free (key);
+              continue;
+            }
+          /* The source of surviving hard links: its data goes on
+           * under the name of the first of them. */
+          g_free (key);
+          key = g_strdup (promoted);
+          new_name = rewritten_name (data, promoted);
+          set_entry_pathname (entry, new_name);
+          g_free (new_name);
+        }
+      else if (link_source != NULL &&
+               g_hash_table_contains (plan.promoted, key))
+        {
+          /* Already written in place of its deleted source. */
+          g_free (link_source);
           g_free (key);
           continue;
         }
-
-      new_name = key[0] != '\0' ? entry_renamed_path (data, key) : NULL;
-      if (new_name != NULL)
+      else
         {
-          gboolean is_dir = archive_entry_filetype (entry) == AE_IFDIR;
-          gchar *renamed = is_dir ? g_strconcat (new_name, "/", NULL)
-                                  : g_strdup (new_name);
-          set_entry_pathname (entry, renamed);
-          g_free (renamed);
-          g_free (new_name);
+          new_name = key[0] != '\0' ? entry_renamed_path (data, key) : NULL;
+          if (new_name != NULL)
+            {
+              gboolean is_dir = archive_entry_filetype (entry) == AE_IFDIR;
+              gchar *renamed = is_dir ? g_strconcat (new_name, "/", NULL)
+                                      : g_strdup (new_name);
+              set_entry_pathname (entry, renamed);
+              g_free (renamed);
+              g_free (new_name);
+            }
+        }
+
+      if (link_source != NULL)
+        {
+          /* Point the link at where its source ends up: a surviving
+           * link that took over the data, or the renamed source. */
+          const gchar *promoted = g_hash_table_lookup (plan.survivors,
+                                                       link_source);
+          gchar *final = rewritten_name (data, promoted != NULL ? promoted
+                                                                 : link_source);
+
+          if (g_utf8_validate (final, -1, NULL))
+            archive_entry_set_hardlink_utf8 (entry, final);
+          else
+            archive_entry_set_hardlink (entry, final);
+          g_free (final);
+          g_free (link_source);
         }
 
       if (archive_write_header (wa, entry) != ARCHIVE_OK)
@@ -4481,10 +4861,12 @@ rewrite_archive_sync (RewriteTaskData *data, GError **error)
                    g_strerror (errno));
       g_unlink (tmp_path);
       g_free (tmp_path);
+      hardlink_plan_clear (&plan);
       return FALSE;
     }
 
   g_free (tmp_path);
+  hardlink_plan_clear (&plan);
   report_progress (data->progress_callback, data->progress_data,
                    data->total_bytes, data->total_bytes, NULL);
   return TRUE;
@@ -4496,6 +4878,7 @@ cleanup:
     archive_read_free (ra);
   g_unlink (tmp_path);
   g_free (tmp_path);
+  hardlink_plan_clear (&plan);
   return FALSE;
 }
 

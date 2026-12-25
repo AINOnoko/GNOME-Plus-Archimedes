@@ -443,6 +443,11 @@ compress_format_changed (AdwComboRow *row,
   gboolean can_encrypt = info != NULL && info->can_encrypt;
 
   gtk_widget_set_sensitive (GTK_WIDGET (data->password_group), can_encrypt);
+  /* 7z and tar: libarchive cannot encrypt them, say so instead of
+   * leaving a greyed-out switch unexplained. */
+  adw_preferences_group_set_description (data->password_group,
+                                         can_encrypt ? NULL
+                                         : _("Not available for this format"));
   if (!can_encrypt &&
       adw_switch_row_get_active (data->password_switch))
     adw_switch_row_set_active (data->password_switch, FALSE);

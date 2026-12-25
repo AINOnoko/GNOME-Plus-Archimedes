@@ -52,8 +52,10 @@ direct `libarchive` backend and multi-threaded optimisations
   for the last deletion.
 - **Archive comment**: reading the ZIP archive comment (EOCD record);
   shown above the file list only when non-empty.
-- **Encryption**: ZIP and 7z with AES-256; the password is asked when
-  extracting and testing an encrypted archive.
+- **Encryption**: ZIP with AES-256; the password is asked when
+  extracting and testing an encrypted archive. 7z and tar are created
+  without encryption (libarchive's 7z writer cannot encrypt), so no
+  password is offered for them and the backend refuses one.
 - **Integrity check** (`Test`) and an archive **Properties** dialog.
 - **Built-in benchmark** (`Alt+B`, or `archimedes --benchmark` in a
   terminal): a WinRAR-style performance test of the real code paths —

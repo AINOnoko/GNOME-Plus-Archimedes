@@ -58,8 +58,11 @@ GNOME, retravaillé pour la pile moderne GTK 4 / libadwaita avec un moteur
 - **Commentaire d'archive** : lecture du commentaire ZIP (enregistrement
   EOCD) ; affiché au-dessus de la liste des fichiers uniquement s'il
   n'est pas vide.
-- **Chiffrement** : ZIP et 7z avec AES-256 ; le mot de passe est demandé
-  lors de l'extraction et du test d'une archive chiffrée.
+- **Chiffrement** : ZIP avec AES-256 ; le mot de passe est demandé
+  lors de l'extraction et du test d'une archive chiffrée. 7z et tar sont
+  créés sans chiffrement (l'écrivain 7z de libarchive ne sait pas
+  chiffrer) : aucun mot de passe n'est proposé pour eux et le backend le
+  refuse.
 - **Vérification d'intégrité** (`Tester`) et dialogue **Propriétés** de
   l'archive.
 - **Glisser-déposer dans les deux sens** : les fichiers peuvent être
