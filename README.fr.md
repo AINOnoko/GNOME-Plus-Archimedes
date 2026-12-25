@@ -11,6 +11,12 @@ Archimedes est un archiveur de la suite logicielle **GNOME-PLUS**, écrit
 en C avec une interface **GTK 4** / **libadwaita** et un moteur
 **libarchive**. Identifiant de l'application : `org.gnome.Archimedes`.
 
+Archimedes est un fork — une œuvre dérivée — de
+[**GNOME File Roller**](https://gitlab.gnome.org/GNOME/file-roller), de Paolo Bacchilega et des contributeurs
+GNOME, retravaillé pour la pile moderne GTK 4 / libadwaita avec un moteur
+`libarchive` direct et des optimisations multifil
+(voir [Origine et crédits](#origine-et-crédits)).
+
 ![Fenêtre principale d'Archimedes — thèmes clair et sombre](docs/screenshot.png)
 
 ## Interface
@@ -171,7 +177,27 @@ scripts/    build.sh / install.sh — compilation et installation CMake en une c
 Points d'entrée de la compilation : `meson.build` (Meson) et `CMakeLists.txt` +
 `CMakePresets.json` (CMake, voir [README_BUILD.md](README_BUILD.md)).
 
+## Origine et crédits
+
+Archimedes est fondé sur [GNOME File Roller](https://gitlab.gnome.org/GNOME/file-roller), le gestionnaire
+d'archives du bureau GNOME, écrit à l'origine par **Paolo Bacchilega** et
+maintenu par les contributeurs GNOME. Les modules fenêtre, archive et
+dialogues conservent la structure et les noms de File Roller (`fr-window`,
+`fr-archive`, `fr-application`, `FileData` → `FrArchiveFile`, `dlg-*` →
+`fr-dialogs`) et ont été réimplémentés pour GTK 4 / libadwaita ; les
+processus auxiliaires de File Roller ont été remplacés par un moteur
+`libarchive` direct avec extraction parallèle, décodeur `.xz` multifil et
+édition de ZIP sur place. Chaque fichier de `src/` porte un identifiant
+SPDX, la mention de copyright d'origine lorsqu'un équivalent existe dans
+File Roller et un avis de modification conforme à la GPL-2.0 §2(a). Voir
+[AUTHORS](AUTHORS).
+
 ## Licence
 
-GPL-2.0-or-later. Les textes complets sont dans les fichiers
+GPL-2.0-or-later (GNU General Public License version 2 ou, à votre choix,
+toute version ultérieure). Les textes complets sont dans les fichiers
 [COPYING](COPYING) et [LICENSE](LICENSE).
+
+* Copyright © 2001–2024 Free Software Foundation, Inc. — GNOME File Roller,
+  Paolo Bacchilega et les contributeurs GNOME
+* Copyright © 2025–2026 The GNOME-PLUS Project — contributeurs d'Archimedes

@@ -13,13 +13,25 @@
       contents, and extract the files they contain.
     </p>
     <p>
-      Archimedes is built from scratch on GTK 4 and libadwaita.
-      It opens virtually every archive format through
+      Archimedes is based on GNOME File Roller, reworked for GTK 4 and
+      libadwaita. It opens virtually every archive format through
       libarchive — ZIP, 7z, tar and its compressed variants, RAR
       (read-only), ISO images and many more — and supports
       encrypted archives.
     </p>
+    <p>
+      Archimedes is a derivative work of GNOME File Roller by Paolo
+      Bacchilega and the GNOME contributors, published under the same
+      GPL-2.0-or-later license.
+    </p>
   </description>
+
+  <url type="homepage">https://github.com/AINOnoko/GNOME-Plus-Archimedes</url>
+  <url type="bugtracker">https://github.com/AINOnoko/GNOME-Plus-Archimedes/issues</url>
+  <url type="vcs-browser">https://github.com/AINOnoko/GNOME-Plus-Archimedes</url>
+  <developer id="org.gnome-plus">
+    <name>The GNOME-PLUS Project</name>
+  </developer>
 
   <provides>
     <binary>archimedes</binary>
@@ -34,7 +46,7 @@
 
   <screenshots>
     <screenshot type="default">
-      <image/>
+      <image>https://raw.githubusercontent.com/AINOnoko/GNOME-Plus-Archimedes/main/docs/screenshot.png</image>
       <caption>Viewing the contents of an archive</caption>
     </screenshot>
   </screenshots>

@@ -11,6 +11,10 @@ Archimedes 是 **GNOME-PLUS** 软件套件中的归档管理器，用 C 编写�
 界面基于 **GTK 4** / **libadwaita**，后端使用 **libarchive**。
 应用 ID：`org.gnome.Archimedes`。
 
+Archimedes 是 [**GNOME File Roller**](https://gitlab.gnome.org/GNOME/file-roller)（作者 Paolo Bacchilega 及
+GNOME 贡献者）的分支——衍生作品，针对现代 GTK 4 / libadwaita 技术栈重新打造，
+采用直接的 `libarchive` 后端和多线程优化（见[来源与致谢](#来源与致谢)）。
+
 ![Archimedes 主窗口 — 浅色与深色主题](docs/screenshot.png)
 
 ## 界面
@@ -146,6 +150,22 @@ scripts/    build.sh / install.sh —— 一条命令完成 CMake 构建与安�
 构建入口：`meson.build`（Meson）以及 `CMakeLists.txt` +
 `CMakePresets.json`（CMake，见 [README_BUILD.md](README_BUILD.md)）。
 
+## 来源与致谢
+
+Archimedes 基于 GNOME 桌面的归档管理器 [GNOME File Roller](https://gitlab.gnome.org/GNOME/file-roller)，其原作者为
+**Paolo Bacchilega**，由 GNOME 贡献者维护。窗口、归档和对话框模块保留了
+File Roller 的结构与命名（`fr-window`、`fr-archive`、`fr-application`、
+`FileData` → `FrArchiveFile`、`dlg-*` → `fr-dialogs`），并针对 GTK 4 /
+libadwaita 重新实现；File Roller 的辅助进程被直接的 `libarchive` 后端取代，
+并加入并行解压、多线程 `.xz` 解码器和 ZIP 就地编辑。`src/` 中的每个文件都带有
+SPDX 标识符、原始版权声明（如在 File Roller 中有对应文件）以及符合 GPL-2.0
+§2(a) 的修改说明。参见 [AUTHORS](AUTHORS)。
+
 ## 许可证
 
-GPL-2.0-or-later。完整文本见 [COPYING](COPYING) 和 [LICENSE](LICENSE) 文件。
+GPL-2.0-or-later（GNU 通用公共许可证第 2 版，或您选择的任何更高版本）。
+完整文本见 [COPYING](COPYING) 和 [LICENSE](LICENSE) 文件。
+
+* Copyright © 2001–2024 Free Software Foundation, Inc. — GNOME File Roller，
+  Paolo Bacchilega 及 GNOME 贡献者
+* Copyright © 2025–2026 The GNOME-PLUS Project — Archimedes 贡献者

@@ -11,6 +11,11 @@ Archimedes أداة أرشفة من حزمة برامج **GNOME-PLUS**، مكت�
 واجهة **GTK 4** / **libadwaita** ومحرك **libarchive**.
 معرّف التطبيق: `org.gnome.Archimedes`.
 
+Archimedes تفريعة — عمل مشتق — من [**GNOME File Roller**](https://gitlab.gnome.org/GNOME/file-roller) لباولو
+باكيليغا (Paolo Bacchilega) ومساهمي GNOME، أُعيد صياغتها لحزمة GTK 4 /
+libadwaita الحديثة مع محرك `libarchive` مباشر وتحسينات متعددة الخيوط
+(انظر [الأصل والشكر](#الأصل-والشكر)).
+
 ![النافذة الرئيسية لـ Archimedes — السمات الفاتحة والداكنة](docs/screenshot.png)
 
 ## الواجهة
@@ -159,6 +164,23 @@ scripts/    build.sh / install.sh — البناء والتثبيت عبر CMake
 نقاط دخول البناء: `meson.build` (Meson) و`CMakeLists.txt` +
 `CMakePresets.json` (CMake، انظر [README_BUILD.md](README_BUILD.md)).
 
+## الأصل والشكر
+
+يستند Archimedes إلى [GNOME File Roller](https://gitlab.gnome.org/GNOME/file-roller)، مدير الأرشيفات في سطح مكتب
+GNOME، الذي كتبه أصلًا **باولو باكيليغا (Paolo Bacchilega)** ويصونه مساهمو
+GNOME. تحتفظ وحدات النافذة والأرشيف والحوارات ببنية File Roller وأسمائه
+(`fr-window` و`fr-archive` و`fr-application` و`FileData` ← `FrArchiveFile`
+و`dlg-*` ← `fr-dialogs`) وأُعيد تنفيذها لـ GTK 4 / libadwaita؛ واستُبدلت
+العمليات المساعدة في File Roller بمحرك `libarchive` مباشر مع استخراج متوازٍ
+وفاكّ ترميز `.xz` متعدد الخيوط وتحرير ZIP في المكان. يحمل كل ملف في `src/`
+معرّف SPDX وإشعار حقوق النشر الأصلي حيثما وُجد نظير في File Roller وإشعار
+تعديل وفق GPL-2.0 §2(a). انظر [AUTHORS](AUTHORS).
+
 ## الترخيص
 
-GPL-2.0-or-later. النصوص الكاملة في ملفي [COPYING](COPYING) و[LICENSE](LICENSE).
+GPL-2.0-or-later (رخصة GNU العمومية الإصدار 2 أو، حسب اختيارك، أي إصدار
+لاحق). النصوص الكاملة في ملفي [COPYING](COPYING) و[LICENSE](LICENSE).
+
+* Copyright © 2001–2024 Free Software Foundation, Inc. — GNOME File Roller،
+  Paolo Bacchilega ومساهمو GNOME
+* Copyright © 2025–2026 The GNOME-PLUS Project — مساهمو Archimedes

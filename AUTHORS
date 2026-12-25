@@ -1,0 +1,43 @@
+Archimedes — archive manager of the GNOME-PLUS suite
+====================================================
+
+Archimedes is a derivative work of GNOME File Roller. The window,
+archive and dialog modules keep File Roller's structure and naming
+(fr-window, fr-archive, fr-application, FileData → FrArchiveFile,
+dlg-* → fr-dialogs) and were reimplemented for GTK 4 / libadwaita with a
+direct libarchive backend; see the change notices at the top of each
+file in src/ (GPL-2.0 section 2(a)).
+
+Original project: GNOME File Roller
+-----------------------------------
+  https://gitlab.gnome.org/GNOME/file-roller
+  Copyright (C) 2001-2024 Free Software Foundation, Inc.
+
+  Main developer:
+    Paolo Bacchilega <paolo.bacchilega@libero.it>
+
+  and the GNOME File Roller contributors (see the AUTHORS file and the
+  git history of the File Roller repository), plus the GNOME Translation
+  Project for the original translations.
+
+Archimedes (GNOME-PLUS)
+-----------------------
+  https://github.com/AINOnoko/GNOME-Plus-Archimedes
+  Copyright (C) 2025-2026 The GNOME-PLUS Project (Archimedes contributors)
+
+  Maintainer:
+    AINOnoko <tretyaqov@gmail.com>
+
+  Contributors:
+    The GNOME-PLUS Project contributors (see `git shortlog -sne`)
+
+  New in Archimedes (no File Roller counterpart): the threaded .xz reader
+  (src/fr-xz-reader.c), in-place ZIP editing (src/fr-zip-edit.c), the
+  parallel extraction worker pool, the built-in self-test and benchmark
+  (src/fr-selftest.c, src/fr-benchmark*.c, src/fr-workload.c), the CMake
+  multi-architecture build and the ar/es/fr/ru/zh_CN translations.
+
+License
+-------
+  GNU General Public License version 2 or (at your option) any later
+  version — SPDX: GPL-2.0-or-later. See COPYING.

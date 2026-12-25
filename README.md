@@ -11,6 +11,12 @@ Archimedes is an archiver from the **GNOME-PLUS** software suite, written
 in C with a **GTK 4** / **libadwaita** interface and a **libarchive**
 backend. Application ID: `org.gnome.Archimedes`.
 
+Archimedes is a fork — a derivative work — of
+[**GNOME File Roller**](https://gitlab.gnome.org/GNOME/file-roller) by Paolo Bacchilega and the GNOME
+contributors, reworked for the modern GTK 4 / libadwaita stack with a
+direct `libarchive` backend and multi-threaded optimisations
+(see [Origin and credits](#origin-and-credits)).
+
 ![Archimedes main window — light and dark themes](docs/screenshot.png)
 
 ## Interface
@@ -181,7 +187,26 @@ scripts/    build.sh / install.sh — one-command CMake build and install
 Build entry points: `meson.build` (Meson) and `CMakeLists.txt` +
 `CMakePresets.json` (CMake, see [README_BUILD.md](README_BUILD.md)).
 
+## Origin and credits
+
+Archimedes is based on [GNOME File Roller](https://gitlab.gnome.org/GNOME/file-roller), the archive manager of
+the GNOME desktop, originally written by **Paolo Bacchilega** and
+maintained by the GNOME contributors. The window, archive and dialog
+modules keep File Roller's structure and naming (`fr-window`,
+`fr-archive`, `fr-application`, `FileData` → `FrArchiveFile`, `dlg-*` →
+`fr-dialogs`) and were reimplemented for GTK 4 / libadwaita; the helper
+processes of File Roller were replaced by a direct `libarchive` backend
+with a parallel extraction pool, a threaded `.xz` decoder and in-place
+ZIP editing. Every source file in `src/` carries an SPDX identifier,
+the original copyright notice where a File Roller counterpart exists and
+a change notice as required by GPL-2.0 §2(a). See [AUTHORS](AUTHORS).
+
 ## License
 
-GPL-2.0-or-later. Full texts are in the [COPYING](COPYING) and
+GPL-2.0-or-later (GNU General Public License version 2 or, at your
+option, any later version). Full texts are in the [COPYING](COPYING) and
 [LICENSE](LICENSE) files.
+
+* Copyright © 2001–2024 Free Software Foundation, Inc. — GNOME File Roller,
+  Paolo Bacchilega and the GNOME contributors
+* Copyright © 2025–2026 The GNOME-PLUS Project — Archimedes contributors

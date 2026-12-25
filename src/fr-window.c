@@ -1,3 +1,35 @@
+/*
+ * Archimedes — archive manager of the GNOME-PLUS suite.
+ * Derived from GNOME File Roller <https://gitlab.gnome.org/GNOME/file-roller>;
+ * this module is the Archimedes counterpart of
+ *   File Roller src/fr-window.c and
+ *     src/fr-window-actions-callbacks.c.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Copyright (C) 2007, 2013 Free Software Foundation, Inc.
+ *   (GNOME File Roller, written by Paolo Bacchilega and the GNOME contributors)
+ * Copyright (C) 2025-2026 The GNOME-PLUS Project (Archimedes contributors)
+ *
+ * Modified for Archimedes, 2025-2026 (notice under GPL-2.0 section 2(a)):
+ *   rewritten for GTK 4 / libadwaita: GtkListView + GListModel instead of
+ *   GtkTreeView, AdwToolbarView / AdwDialog instead of GtkDialog, GAction
+ *   table instead of GtkUIManager; location bar, search and sorting redone.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 #include "fr-config.h"
 #include "fr-window-private.h"
 #include "fr-benchmark-dialog.h"
@@ -1726,18 +1758,54 @@ act_about (GSimpleAction *action, GVariant *parameter, gpointer user_data)
   AdwAboutDialog *dialog;
 
   (void) action; (void) parameter;
+  /* Attribution: Archimedes is a derivative work of GNOME File Roller
+   * (GPL-2.0-or-later). Both copyright holders and the original
+   * developer are named here, as in AUTHORS and the source headers. */
+  const gchar *developers[] = {
+    N_("The GNOME-PLUS Project (Archimedes)"),
+    N_("Paolo Bacchilega (GNOME File Roller)"),
+    N_("The GNOME File Roller contributors"),
+    NULL
+  };
+  const gchar *upstream[] = {
+    "GNOME File Roller https://gitlab.gnome.org/GNOME/file-roller",
+    NULL
+  };
+  gchar *translated_developers[G_N_ELEMENTS (developers)];
+  guint i;
+
+  for (i = 0; developers[i] != NULL; i++)
+    translated_developers[i] = g_strdup (_(developers[i]));
+  translated_developers[i] = NULL;
+
   dialog = ADW_ABOUT_DIALOG (adw_about_dialog_new ());
   adw_about_dialog_set_application_name (dialog, _("Archimedes"));
   adw_about_dialog_set_application_icon (dialog, ICON_NAME);
   adw_about_dialog_set_version (dialog, VERSION);
   adw_about_dialog_set_developer_name (dialog, _("The GNOME-PLUS Project"));
+  adw_about_dialog_set_website (dialog, "https://github.com/AINOnoko/GNOME-Plus-Archimedes");
+  adw_about_dialog_set_issue_url (dialog, "https://github.com/AINOnoko/GNOME-Plus-Archimedes/issues");
   adw_about_dialog_set_copyright (dialog,
-                                  _("Copyright © the Archimedes authors"));
+                                  _("Copyright © 2025–2026 The GNOME-PLUS Project (Archimedes contributors)\n"
+                                    "Copyright © 2001–2024 Free Software Foundation, Inc. — "
+                                    "GNOME File Roller, Paolo Bacchilega and the GNOME contributors"));
   adw_about_dialog_set_comments (dialog,
                                  _("Create and modify archives.\n"
-                                   "Archimedes is part of the GNOME-PLUS suite."));
+                                   "Archimedes is part of the GNOME-PLUS suite. "
+                                   "It is based on GNOME File Roller, reworked for GTK 4 "
+                                   "and libadwaita with a direct libarchive backend."));
+  adw_about_dialog_set_developers (dialog, (const gchar **) translated_developers);
+  adw_about_dialog_add_acknowledgement_section (dialog,
+                                                _("Based on GNOME File Roller"),
+                                                upstream);
+  /* Translators: credit for the translation of this program; replace with
+   * your name(s) and, optionally, e-mail addresses, one per line. */
+  adw_about_dialog_set_translator_credits (dialog, _("translator-credits"));
   adw_about_dialog_set_license_type (dialog, GTK_LICENSE_GPL_2_0);
   adw_dialog_present (ADW_DIALOG (dialog), GTK_WIDGET (user_data));
+
+  for (i = 0; translated_developers[i] != NULL; i++)
+    g_free (translated_developers[i]);
 }
 
 static void

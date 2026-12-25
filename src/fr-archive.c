@@ -1,3 +1,35 @@
+/*
+ * Archimedes — archive manager of the GNOME-PLUS suite.
+ * Derived from GNOME File Roller <https://gitlab.gnome.org/GNOME/file-roller>;
+ * this module is the Archimedes counterpart of
+ *   File Roller src/fr-archive.c.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
+ * Copyright (C) 2001, 2003, 2007, 2008 Free Software Foundation, Inc.
+ *   (GNOME File Roller, written by Paolo Bacchilega and the GNOME contributors)
+ * Copyright (C) 2025-2026 The GNOME-PLUS Project (Archimedes contributors)
+ *
+ * Modified for Archimedes, 2025-2026 (notice under GPL-2.0 section 2(a)):
+ *   the FrArchive / FrCommand design that spawned one helper process per
+ *   format was replaced by a direct libarchive backend with a GTask API;
+ *   parallel extraction worker pool, destination containment checks,
+ *   threaded .xz reader and in-place ZIP editing hooks added.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 /* fallocate(2), sync_file_range(2) and FALLOC_FL_KEEP_SIZE are Linux
  * extensions; the feature macro must precede every system header. */
 #ifndef _GNU_SOURCE

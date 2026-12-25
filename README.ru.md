@@ -11,6 +11,12 @@
 написанный на C с бэкендом на **libarchive**. Идентификатор приложения —
 `org.gnome.Archimedes`.
 
+Archimedes — форк (производная работа) [**GNOME File Roller**](https://gitlab.gnome.org/GNOME/file-roller)
+Паоло Баккилеги (Paolo Bacchilega) и участников проекта GNOME,
+переработанный под современный стек GTK 4 / libadwaita с прямым бэкендом
+`libarchive` и многопоточными оптимизациями
+(см. [Происхождение и благодарности](#происхождение-и-благодарности)).
+
 ![Главное окно Archimedes — светлая и тёмная темы](docs/screenshot.png)
 
 ## Интерфейс
@@ -159,6 +165,26 @@ scripts/    build.sh / install.sh — сборка и установка чер�
 Точки входа сборки: `meson.build` (Meson) и `CMakeLists.txt` +
 `CMakePresets.json` (CMake, см. [README_BUILD.md](README_BUILD.md)).
 
+## Происхождение и благодарности
+
+Archimedes основан на [GNOME File Roller](https://gitlab.gnome.org/GNOME/file-roller) — менеджере архивов
+рабочего стола GNOME, созданном **Паоло Баккилегой (Paolo Bacchilega)** и
+сопровождаемом участниками проекта GNOME. Модули окна, архива и диалогов
+сохраняют структуру и имена File Roller (`fr-window`, `fr-archive`,
+`fr-application`, `FileData` → `FrArchiveFile`, `dlg-*` → `fr-dialogs`) и
+переписаны под GTK 4 / libadwaita; вспомогательные процессы File Roller
+заменены прямым бэкендом `libarchive` с параллельным извлечением,
+многопоточным декодером `.xz` и правкой ZIP на месте. Каждый файл в
+`src/` содержит SPDX-идентификатор, исходное уведомление об авторских
+правах (там, где есть аналог в File Roller) и уведомление об изменениях
+согласно GPL-2.0 §2(a). См. [AUTHORS](AUTHORS).
+
 ## Лицензия
 
-GPL-2.0-or-later. Полные тексты — в файлах [COPYING](COPYING) и [LICENSE](LICENSE).
+GPL-2.0-or-later (GNU General Public License версии 2 или, по вашему
+выбору, любой более поздней). Полные тексты — в файлах [COPYING](COPYING)
+и [LICENSE](LICENSE).
+
+* Copyright © 2001–2024 Free Software Foundation, Inc. — GNOME File Roller,
+  Paolo Bacchilega и участники проекта GNOME
+* Copyright © 2025–2026 The GNOME-PLUS Project — авторы Archimedes
